@@ -31,7 +31,9 @@ if ( ! function_exists( 'sa_seo_ends_properly' ) ) {
 
 if ( ! function_exists( 'sa_seo_build_description' ) ) {
 	function sa_seo_build_description( $text, $max_length = 155 ) {
-		$text = trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( $text ) ) );
+		$text = wp_strip_all_tags( $text );
+		$text = preg_replace( '#https?://\S+#i', '', $text ); // liens video/sources collent en texte brut
+		$text = trim( preg_replace( '/\s+/', ' ', $text ) );
 		if ( $text === '' ) {
 			return '';
 		}
@@ -76,10 +78,10 @@ if ( ! function_exists( 'sa_seo_apply_to_post' ) ) {
  * ou absente. Ne touche jamais le titre/contenu de l'article lui-même.
  */
 function sa_seo_backfill_existing_posts() {
-	if ( get_option( 'sa_seo_backfill_v1_done' ) ) {
+	if ( get_option( 'sa_seo_backfill_v2_done' ) ) {
 		return;
 	}
-	update_option( 'sa_seo_backfill_v1_done', 1, true );
+	update_option( 'sa_seo_backfill_v2_done', 1, true );
 
 	$post_ids = get_posts( array(
 		'post_type'      => 'post',
@@ -98,7 +100,7 @@ function sa_seo_backfill_existing_posts() {
 		}
 
 		$desc = get_post_meta( $post_id, 'rank_math_description', true );
-		if ( $desc === '' || mb_strlen( $desc ) > 155 || ! sa_seo_ends_properly( $desc ) ) {
+		if ( $desc === '' || mb_strlen( $desc ) > 155 || ! sa_seo_ends_properly( $desc ) || stripos( $desc, 'http' ) !== false ) {
 			$source = get_post_field( 'post_excerpt', $post_id );
 			if ( trim( wp_strip_all_tags( $source ) ) === '' ) {
 				$source = get_post_field( 'post_content', $post_id );
