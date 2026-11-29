@@ -72,6 +72,29 @@ if ( ! function_exists( 'sa_seo_apply_to_post' ) ) {
 }
 
 /**
+ * Resynchronise le titre/la description SEO a chaque publication ou mise a
+ * jour depuis /wp-admin (et pas seulement a la creation via l'API du bot) :
+ * si le redacteur change le titre de l'article, le titre SEO suit.
+ */
+if ( ! function_exists( 'sa_seo_sync_on_save' ) ) {
+	function sa_seo_sync_on_save( $post_id, $post ) {
+		if ( wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
+			return;
+		}
+		if ( in_array( $post->post_status, array( 'auto-draft', 'trash' ), true ) ) {
+			return;
+		}
+
+		$description_source = $post->post_excerpt;
+		if ( trim( wp_strip_all_tags( $description_source ) ) === '' ) {
+			$description_source = $post->post_content;
+		}
+		sa_seo_apply_to_post( $post_id, $post->post_title, $description_source );
+	}
+}
+add_action( 'save_post_post', 'sa_seo_sync_on_save', 20, 2 );
+
+/**
  * Correctif unique sur les articles déjà publiés avant la mise en place de
  * sa_seo_apply_to_post() : complète le titre SEO existant (ou celui du post)
  * avec le suffixe du site, et regénère la description si elle est tronquée
