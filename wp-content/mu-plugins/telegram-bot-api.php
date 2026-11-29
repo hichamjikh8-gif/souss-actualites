@@ -199,6 +199,9 @@ add_action('rest_api_init', function () {
             if (is_wp_error($id)) {
                 return $id;
             }
+
+            sa_seo_apply_to_post($id, $title, $content);
+
             return [
                 'id' => $id,
                 'title' => get_the_title($id),
@@ -263,6 +266,8 @@ add_action('rest_api_init', function () {
             if (is_wp_error($post_id)) {
                 return $post_id;
             }
+
+            sa_seo_apply_to_post($post_id, $title, $content);
 
             wp_set_post_categories($post_id, $cats);
 

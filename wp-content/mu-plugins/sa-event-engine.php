@@ -870,6 +870,8 @@ function sa_event_promote_to_article( $event_key, $actor ) {
 		return $post_id;
 	}
 
+	sa_seo_apply_to_post( $post_id, $event->title, $event->summary ? $event->summary : wp_strip_all_tags( $body ) );
+
 	// Image a la une (Pexels/Unsplash) : ne bloque jamais la creation du
 	// brouillon si la recherche/le telechargement echoue.
 	$image_found = false;

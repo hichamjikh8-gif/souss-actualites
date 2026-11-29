@@ -1,0 +1,112 @@
+<?php
+/**
+ * Titre et meta description SEO (Rank Math) appliqués explicitement en PHP,
+ * sans dépendre du gabarit global Rank Math (constaté peu fiable sur les
+ * articles existants : suffixe absent, description tronquée en plein mot).
+ * Couvre les 3 points de création d'article (event engine, brouillon manuel,
+ * syndication) et corrige une fois les articles déjà publiés.
+ */
+
+if ( ! function_exists( 'sa_seo_build_title' ) ) {
+	function sa_seo_build_title( $raw_title ) {
+		$raw_title = trim( wp_strip_all_tags( $raw_title ) );
+		$suffix    = ' | Souss Actualités';
+		if ( substr( $raw_title, -strlen( $suffix ) ) === $suffix ) {
+			return $raw_title; // déjà présent, idempotent
+		}
+		return $raw_title . $suffix;
+	}
+}
+
+if ( ! function_exists( 'sa_seo_ends_properly' ) ) {
+	function sa_seo_ends_properly( $text ) {
+		$text = rtrim( $text );
+		if ( $text === '' ) {
+			return false;
+		}
+		$last = mb_substr( $text, -1 );
+		return in_array( $last, array( '.', '!', '?', '…' ), true );
+	}
+}
+
+if ( ! function_exists( 'sa_seo_build_description' ) ) {
+	function sa_seo_build_description( $text, $max_length = 155 ) {
+		$text = trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( $text ) ) );
+		if ( $text === '' ) {
+			return '';
+		}
+		if ( mb_strlen( $text ) <= $max_length && sa_seo_ends_properly( $text ) ) {
+			return $text;
+		}
+
+		$truncated = mb_substr( $text, 0, $max_length );
+		$last_stop = false;
+		foreach ( array( '.', '!', '?' ) as $punct ) {
+			$pos = mb_strrpos( $truncated, $punct );
+			if ( $pos !== false && ( $last_stop === false || $pos > $last_stop ) ) {
+				$last_stop = $pos;
+			}
+		}
+
+		// Phrase complète trouvée dans la limite (au moins 40 caractères, pour
+		// éviter de couper juste après un "M." ou un chiffre décimal au début).
+		if ( $last_stop !== false && $last_stop >= 40 ) {
+			return mb_substr( $truncated, 0, $last_stop + 1 );
+		}
+
+		// Aucune phrase complète ne tient dans la limite : on recule au dernier
+		// mot entier plutôt que de couper en plein mot, et on ferme proprement.
+		$last_space = mb_strrpos( $truncated, ' ' );
+		$safe       = $last_space !== false ? mb_substr( $truncated, 0, $last_space ) : $truncated;
+		return rtrim( $safe, " ,;:" ) . '…';
+	}
+}
+
+if ( ! function_exists( 'sa_seo_apply_to_post' ) ) {
+	function sa_seo_apply_to_post( $post_id, $title_source, $description_source ) {
+		update_post_meta( $post_id, 'rank_math_title', sa_seo_build_title( $title_source ) );
+		update_post_meta( $post_id, 'rank_math_description', sa_seo_build_description( $description_source ) );
+	}
+}
+
+/**
+ * Correctif unique sur les articles déjà publiés avant la mise en place de
+ * sa_seo_apply_to_post() : complète le titre SEO existant (ou celui du post)
+ * avec le suffixe du site, et regénère la description si elle est tronquée
+ * ou absente. Ne touche jamais le titre/contenu de l'article lui-même.
+ */
+function sa_seo_backfill_existing_posts() {
+	if ( get_option( 'sa_seo_backfill_v1_done' ) ) {
+		return;
+	}
+	update_option( 'sa_seo_backfill_v1_done', 1, true );
+
+	$post_ids = get_posts( array(
+		'post_type'      => 'post',
+		'post_status'    => array( 'publish', 'draft', 'pending', 'future', 'private' ),
+		'numberposts'    => -1,
+		'fields'         => 'ids',
+		'no_found_rows'  => true,
+	) );
+
+	foreach ( $post_ids as $post_id ) {
+		$title_meta = get_post_meta( $post_id, 'rank_math_title', true );
+		$base_title = $title_meta !== '' ? $title_meta : get_the_title( $post_id );
+		$fixed_title = sa_seo_build_title( $base_title );
+		if ( $fixed_title !== $title_meta ) {
+			update_post_meta( $post_id, 'rank_math_title', $fixed_title );
+		}
+
+		$desc = get_post_meta( $post_id, 'rank_math_description', true );
+		if ( $desc === '' || mb_strlen( $desc ) > 155 || ! sa_seo_ends_properly( $desc ) ) {
+			$source = get_post_field( 'post_excerpt', $post_id );
+			if ( trim( wp_strip_all_tags( $source ) ) === '' ) {
+				$source = get_post_field( 'post_content', $post_id );
+			}
+			update_post_meta( $post_id, 'rank_math_description', sa_seo_build_description( $source ) );
+		}
+	}
+
+	error_log( sprintf( '[sa-seo-defaults] backfill termine sur %d articles', count( $post_ids ) ) );
+}
+add_action( 'init', 'sa_seo_backfill_existing_posts' );
