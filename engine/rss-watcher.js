@@ -112,8 +112,10 @@ async function sendFacebookPost(item) {
 // ---------------------------------------------------------------------------
 // Instagram (compte pro @soussactualites, associe a la Page Facebook le 2026-12-02)
 // L'API Instagram n'accepte pas les liens cliquables ni les PNG/WebP : on publie
-// la photo de l'article en JPEG (servie par le mu-plugin sa-ig-image.php) avec
-// une legende "titre + resume + lien dans la bio".
+// par defaut la photo de l'article en JPEG (servie par le mu-plugin sa-ig-image.php)
+// avec une legende "titre + resume + lien dans la bio". Si l'article contient en
+// plus une video native WordPress (mp4, pas seulement l'embed Dailymotion - voir
+// extractVideoUrl), on publie un Reel avec cette video a la place de la photo.
 // Utilise le meme jeton de Page que Facebook (il doit avoir les permissions
 // instagram_basic + instagram_content_publish). INSTAGRAM_USER_ID est optionnel :
 // sinon il est lu depuis la Page (champ instagram_business_account).
@@ -193,18 +195,37 @@ async function graphPost(path, params) {
     return data;
 }
 
+// Detecte un fichier video natif WordPress (bloc Video / balise <video>/<source>
+// avec un .mp4) dans le contenu de l'article. L'API Dailymotion n'expose aucune
+// URL de fichier telechargeable, meme pour le proprietaire du compte (verifie :
+// seuls des champs de metadonnees "stream_*" existent, pas de champ "qualities"
+// ni "download") - un Reel n'est donc possible que si l'article embarque en plus
+// une video native (mp4) uploadee dans la bibliotheque WordPress, pas seulement
+// l'iframe d'embed Dailymotion.
+function extractVideoUrl(item) {
+    const html = item['content:encoded'] || item.content || '';
+    const match = html.match(/<(?:video|source)[^>]+src="([^">]+\.mp4[^"]*)"/i);
+    return match ? match[1] : null;
+}
+
 async function sendInstagramPost(item) {
     if (!INSTAGRAM_ENABLED || !FACEBOOK_PAGE_ID || !INSTAGRAM_ACCESS_TOKEN) return null;
     const igId = await getInstagramUserId();
-    const imageUrl = `${SITE_ORIGIN}/?sa_ig_image=${encodeURIComponent(item.link)}`;
+    const videoUrl = extractVideoUrl(item);
+    const caption = buildInstagramCaption(item);
 
-    const container = await graphPost(`${igId}/media`, { image_url: imageUrl, caption: buildInstagramCaption(item) });
+    const container = videoUrl
+        ? await graphPost(`${igId}/media`, { media_type: 'REELS', video_url: videoUrl, caption })
+        : await graphPost(`${igId}/media`, { image_url: `${SITE_ORIGIN}/?sa_ig_image=${encodeURIComponent(item.link)}`, caption });
 
-    // Instagram traite l'image de facon asynchrone : on attend qu'elle soit prete.
-    for (let i = 0; i < 10; i++) {
+    // Instagram traite l'image/la video de facon asynchrone : le traitement d'un
+    // Reel est plus long que celui d'une photo, on attend donc nettement plus
+    // longtemps avant d'abandonner (jusqu'a ~2 minutes contre ~30s pour une photo).
+    const maxAttempts = videoUrl ? 40 : 10;
+    for (let i = 0; i < maxAttempts; i++) {
         const st = await fetch(`https://graph.facebook.com/v20.0/${container.id}?fields=status_code&access_token=${encodeURIComponent(INSTAGRAM_ACCESS_TOKEN)}`).then((r) => r.json());
         if (st.status_code === 'FINISHED') break;
-        if (st.status_code === 'ERROR') throw new Error(`Traitement image Instagram: ${JSON.stringify(st)}`);
+        if (st.status_code === 'ERROR') throw new Error(`Traitement ${videoUrl ? 'video' : 'image'} Instagram: ${JSON.stringify(st)}`);
         await new Promise((r) => setTimeout(r, 3000));
     }
 
