@@ -109,6 +109,78 @@ async function sendFacebookPost(item) {
     return data.id; // post_id retourne par Facebook
 }
 
+// ---------------------------------------------------------------------------
+// Instagram (compte pro @soussactualites, associe a la Page Facebook le 2026-12-02)
+// L'API Instagram n'accepte pas les liens cliquables ni les PNG/WebP : on publie
+// la photo de l'article en JPEG (servie par le mu-plugin sa-ig-image.php) avec
+// une legende "titre + resume + lien dans la bio".
+// Utilise le meme jeton de Page que Facebook (il doit avoir les permissions
+// instagram_basic + instagram_content_publish). INSTAGRAM_USER_ID est optionnel :
+// sinon il est lu depuis la Page (champ instagram_business_account).
+// Ne fait rien si Facebook n'est pas configure (degradation gracieuse).
+// ---------------------------------------------------------------------------
+const INSTAGRAM_ENABLED = (process.env.INSTAGRAM_ENABLED || '1') !== '0';
+const INSTAGRAM_ACCESS_TOKEN = process.env.INSTAGRAM_ACCESS_TOKEN || FACEBOOK_PAGE_ACCESS_TOKEN;
+let instagramUserId = process.env.INSTAGRAM_USER_ID || null;
+const SITE_ORIGIN = new URL(FEED_URL).origin;
+
+async function getInstagramUserId() {
+    if (instagramUserId) return instagramUserId;
+    const res = await fetch(`https://graph.facebook.com/v20.0/${FACEBOOK_PAGE_ID}?fields=instagram_business_account&access_token=${encodeURIComponent(INSTAGRAM_ACCESS_TOKEN)}`);
+    const data = await res.json();
+    if (data.error) throw new Error(`Lecture compte Instagram: ${JSON.stringify(data.error)}`);
+    if (!data.instagram_business_account || !data.instagram_business_account.id) {
+        throw new Error('Aucun compte Instagram associe a la Page Facebook.');
+    }
+    instagramUserId = data.instagram_business_account.id;
+    return instagramUserId;
+}
+
+function stripHtml(s) {
+    return String(s || '').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function buildInstagramCaption(item) {
+    const isArabic = /[؀-ۿ]/.test(item.title || '');
+    let summary = stripHtml(item.contentSnippet || item.summary || '');
+    if (summary.length > 400) summary = summary.slice(0, 397).replace(/\s+\S*$/, '') + '…';
+    const cta = isArabic ? '📰 المقال كاملاً على موقعنا — الرابط في البايو' : '📰 Article complet sur notre site — lien dans la bio';
+    const tags = isArabic
+        ? '#سوس_ماسة #أكادير #المغرب #SoussActualites #SoussMassa #Agadir'
+        : '#SoussActualites #SoussMassa #Agadir #Maroc';
+    return [item.title, summary, cta, tags].filter(Boolean).join('\n\n').slice(0, 2200);
+}
+
+async function graphPost(path, params) {
+    const res = await fetch(`https://graph.facebook.com/v20.0/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...params, access_token: INSTAGRAM_ACCESS_TOKEN }),
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(JSON.stringify(data.error));
+    return data;
+}
+
+async function sendInstagramPost(item) {
+    if (!INSTAGRAM_ENABLED || !FACEBOOK_PAGE_ID || !INSTAGRAM_ACCESS_TOKEN) return null;
+    const igId = await getInstagramUserId();
+    const imageUrl = `${SITE_ORIGIN}/?sa_ig_image=${encodeURIComponent(item.link)}`;
+
+    const container = await graphPost(`${igId}/media`, { image_url: imageUrl, caption: buildInstagramCaption(item) });
+
+    // Instagram traite l'image de facon asynchrone : on attend qu'elle soit prete.
+    for (let i = 0; i < 10; i++) {
+        const st = await fetch(`https://graph.facebook.com/v20.0/${container.id}?fields=status_code&access_token=${encodeURIComponent(INSTAGRAM_ACCESS_TOKEN)}`).then((r) => r.json());
+        if (st.status_code === 'FINISHED') break;
+        if (st.status_code === 'ERROR') throw new Error(`Traitement image Instagram: ${JSON.stringify(st)}`);
+        await new Promise((r) => setTimeout(r, 3000));
+    }
+
+    const published = await graphPost(`${igId}/media_publish`, { creation_id: container.id });
+    return published.id;
+}
+
 // Encodage pourcentage conforme RFC 3986 exige par OAuth 1.0a - encodeURIComponent
 // seul laisse passer !*'() non encodes, que la spec OAuth veut encodes.
 function oauthPercentEncode(str) {
@@ -233,6 +305,15 @@ async function checkFeed() {
                 await alertAdmin(`⚠️ Échec X pour "${item.title}" : ${xErr.message}`);
             }
 
+            // Instagram (independant des autres)
+            try {
+                const igPostId = await sendInstagramPost(item);
+                if (igPostId) console.log(`Instagram OK: ${item.title} (post ${igPostId})`);
+            } catch (igErr) {
+                console.error(`Echec Instagram pour "${item.title}":`, igErr.message);
+                await alertAdmin(`⚠️ Échec Instagram pour "${item.title}" : ${igErr.message}`);
+            }
+
             seen.add(item.link);
         }
 
@@ -246,7 +327,7 @@ async function checkFeed() {
     }
 }
 
-console.log('Demarrage du worker Souss Actualites (moteur envoi automatique Telegram + Facebook + X)');
+console.log('Demarrage du worker Souss Actualites (moteur envoi automatique Telegram + Facebook + X + Instagram)');
 console.log(`Flux surveille: ${FEED_URL}`);
 console.log(`Frequence: toutes les ${CHECK_INTERVAL_MS / 1000} secondes`);
 
