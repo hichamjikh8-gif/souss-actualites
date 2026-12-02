@@ -140,11 +140,42 @@ function stripHtml(s) {
     return String(s || '').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
 }
 
+// Decoupe content:encoded (HTML complet de l'article) en paragraphes texte,
+// dans l'ordre d'origine, pour construire un resume long (4-6 paragraphes).
+function extractParagraphs(html) {
+    const matches = String(html || '').match(/<p[^>]*>([\s\S]*?)<\/p>/gi) || [];
+    return matches.map((p) => stripHtml(p)).filter(Boolean);
+}
+
+// Resume long pour la legende Instagram : 4 a 6 paragraphes de l'article,
+// plafonne a 2000 caracteres au total. Repli sur l'extrait RSS si l'article
+// n'a aucun paragraphe <p> exploitable (cas rare).
+const SUMMARY_MAX_CHARS = 2000;
+const SUMMARY_MAX_PARAGRAPHS = 6;
+const SUMMARY_MIN_PARAGRAPHS = 4;
+
+function buildArticleSummary(item) {
+    const paragraphs = extractParagraphs(item['content:encoded'] || item.content || '');
+    const picked = [];
+    let total = 0;
+    for (const p of paragraphs) {
+        if (picked.length >= SUMMARY_MAX_PARAGRAPHS) break;
+        const next = total + (picked.length ? 2 : 0) + p.length;
+        if (picked.length >= SUMMARY_MIN_PARAGRAPHS && next > SUMMARY_MAX_CHARS) break;
+        picked.push(p);
+        total = next;
+    }
+    let summary = picked.join('\n\n') || stripHtml(item.contentSnippet || item.summary || '');
+    if (summary.length > SUMMARY_MAX_CHARS) {
+        summary = summary.slice(0, SUMMARY_MAX_CHARS - 1).replace(/\s+\S*$/, '') + '…';
+    }
+    return summary;
+}
+
 function buildInstagramCaption(item) {
     const isArabic = /[؀-ۿ]/.test(item.title || '');
-    let summary = stripHtml(item.contentSnippet || item.summary || '');
-    if (summary.length > 400) summary = summary.slice(0, 397).replace(/\s+\S*$/, '') + '…';
-    const cta = isArabic ? '📰 المقال كاملاً على موقعنا — الرابط في البايو' : '📰 Article complet sur notre site — lien dans la bio';
+    const summary = buildArticleSummary(item);
+    const cta = isArabic ? '📰 المقال كاملاً: الرابط في البايو' : '📰 Article complet : lien dans la bio';
     const tags = isArabic
         ? '#سوس_ماسة #أكادير #المغرب #SoussActualites #SoussMassa #Agadir'
         : '#SoussActualites #SoussMassa #Agadir #Maroc';
