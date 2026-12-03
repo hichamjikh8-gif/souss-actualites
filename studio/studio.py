@@ -224,9 +224,12 @@ def say_edge(txt, voice):
     """Voix neuronale naturelle + minutage exact de chaque mot."""
     import edge_tts
     rate = f"{int(round((speed - 1) * 100)) + (5 if AR else 0):+d}%"
+    kw = {}
+    if voice.endswith(":grave"):  # voix d'homme forte, grave et posée
+        voice = voice[:-6]; rate = "-12%"; kw["pitch"] = "-10Hz"
     async def run():
-        try: com = edge_tts.Communicate(txt, voice, rate=rate, boundary="WordBoundary")
-        except TypeError: com = edge_tts.Communicate(txt, voice, rate=rate)
+        try: com = edge_tts.Communicate(txt, voice, rate=rate, boundary="WordBoundary", **kw)
+        except TypeError: com = edge_tts.Communicate(txt, voice, rate=rate, **kw)
         aud, words = bytearray(), []
         async for ch in com.stream():
             if ch["type"] == "audio": aud += ch["data"]
