@@ -17,7 +17,6 @@ function sa_ytp_text( $post ) {
     $title   = html_entity_decode( wp_strip_all_tags( get_the_title( $post ) ), ENT_QUOTES, 'UTF-8' );
     $excerpt = has_excerpt( $post ) ? $post->post_excerpt : $post->post_content;
     $excerpt = html_entity_decode( wp_strip_all_tags( strip_shortcodes( $excerpt ) ), ENT_QUOTES, 'UTF-8' );
-    $excerpt = preg_replace( '#https?://\S+#u', ' ', $excerpt );
     $excerpt = trim( preg_replace( '/\s+/u', ' ', $excerpt ) );
     if ( mb_strlen( $excerpt ) > 260 ) {
         $cut     = mb_substr( $excerpt, 0, 260 );
@@ -64,7 +63,7 @@ function sa_ytp_render() {
         <p style="font-size:15px"><strong><?php echo esc_html( get_the_title( $post ) ); ?></strong></p>
 
         <h2>1. Copier le texte</h2>
-        <textarea id="sa-ytp-text" dir="auto" rows="9" style="width:100%;font-size:14px" readonly><?php echo esc_textarea( $text ); ?></textarea>
+        <textarea id="sa-ytp-text" rows="9" style="width:100%;font-size:14px" readonly><?php echo esc_textarea( $text ); ?></textarea>
         <p><button type="button" class="button button-primary" id="sa-ytp-copy">Copier le texte</button> <span id="sa-ytp-ok" style="color:#008a20;display:none">✔ Texte copié</span></p>
 
         <h2>2. Télécharger la photo</h2>
