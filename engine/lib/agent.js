@@ -40,7 +40,10 @@ async function generarImagenFal(prompt, falKey) {
             Authorization: `Key ${falKey}`,
             'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ prompt, image_size: 'landscape_16_9' }),
+        // Taille explicite plutot que le preset nomme "landscape_16_9" : celui-ci rendait des
+        // images d'environ 1168 px de large, sous le minimum de 1200 px recommande pour qu'une
+        // image a la une soit bien reprise par Google Images/Discover.
+        body: JSON.stringify({ prompt, image_size: { width: 1200, height: 675 } }),
     });
 
     if (!response.ok) {
