@@ -290,6 +290,12 @@ add_action( 'template_redirect', function () {
 		return;
 	}
 
+	// "video-sitemap.xml" a la meme forme que les sitemaps internes de Rank Math
+	// ("post-sitemap.xml"...) : sa regle generique les intercepte en premier et WordPress
+	// marque la requete en 404 avant qu'on arrive ici. On force le vrai code une fois
+	// le contenu pret, header() remplaçant par defaut le precedent.
+	status_header( 200 );
+
 	global $wpdb;
 	// LIKE large pour ne pas rater un lien youtu.be ; le regex applique ensuite ecarte les faux positifs
 	// (lien cite sans etre un vrai embed, id de moins de 11 caracteres, etc).
