@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 Sitemap: https://souss-actualites.com/sitemap_index.xml
 Sitemap: https://souss-actualites.com/video-sitemap.xml
+Sitemap: https://souss-actualites.com/sitemap-news.xml
