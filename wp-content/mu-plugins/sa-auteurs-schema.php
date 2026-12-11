@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: SA Auteurs et schema
- * Description: 1) Affiche la biographie de l'auteur sur sa page auteur. 2) Ajoute la biographie dans le schema Rank Math (Person). 3) Retire les doublons NewsArticle / Open Graph (Rank Math reste la seule source).
+ * Description: 1) Affiche la biographie de l'auteur sur sa page auteur. 2) Ajoute la biographie (et le jobTitle de Hicham Jikh Cheddad) dans le schema Rank Math (Person). 3) Retire les doublons NewsArticle / Open Graph (Rank Math reste la seule source).
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -33,16 +33,22 @@ add_filter( 'rank_math/json_ld', function ( $data ) {
 		return $data;
 	}
 	$bio = $uid ? get_the_author_meta( 'description', $uid ) : '';
-	if ( ! $bio ) {
-		return $data;
-	}
 	foreach ( $data as $key => $entity ) {
 		if ( ! is_array( $entity ) || empty( $entity['@type'] ) ) {
 			continue;
 		}
 		$types = (array) $entity['@type'];
-		if ( in_array( 'Person', $types, true ) ) {
+		if ( ! in_array( 'Person', $types, true ) ) {
+			continue;
+		}
+		if ( $bio ) {
 			$data[ $key ]['description'] = $bio;
+		}
+		// Hicham Jikh Cheddad (user #1, user_nicename "hicham-jikh-cheddad" depuis le
+		// 2026-12-11, anciennement "lahcen") : titre de poste absent de l'interface
+		// gratuite de Rank Math, ajoute ici. Ne concerne aucun autre auteur.
+		if ( 1 === $uid ) {
+			$data[ $key ]['jobTitle'] = 'Directeur de la publication de Souss Actualités';
 		}
 	}
 	return $data;
