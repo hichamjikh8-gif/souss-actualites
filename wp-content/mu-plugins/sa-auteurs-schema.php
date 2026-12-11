@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: SA Auteurs et schema
- * Description: 1) Affiche la biographie de l'auteur sur sa page auteur. 2) Ajoute la biographie (et le jobTitle de Hicham Jikh Cheddad) dans le schema Rank Math (Person). 3) Retire les doublons NewsArticle / Open Graph (Rank Math reste la seule source).
+ * Description: 1) Affiche la biographie de l'auteur sur sa page auteur. 2) Ajoute la biographie (et le jobTitle + sameAs croise des deux comptes de Hicham Jikh Cheddad) dans le schema Rank Math (Person). 3) Retire les doublons NewsArticle / Open Graph (Rank Math reste la seule source).
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -33,6 +33,17 @@ add_filter( 'rank_math/json_ld', function ( $data ) {
 		return $data;
 	}
 	$bio = $uid ? get_the_author_meta( 'description', $uid ) : '';
+
+	// Hicham Jikh Cheddad ecrit sous deux comptes WordPress distincts : #1 "hicham-jikh-cheddad"
+	// (articles francais, anciennement "lahcen") et #3 "hicham-ar" (articles arabes). jobTitle
+	// n'existe pas dans l'interface gratuite de Rank Math ; sameAs doit faire le lien entre les
+	// deux pages d'auteur en plus de rexfoot.com. Ne concerne aucun autre auteur.
+	$sa_hicham_job_title   = 'Directeur de la publication de Souss Actualités';
+	$sa_hicham_extra_links = array(
+		1 => array( 'https://souss-actualites.com/author/hicham-ar/', 'https://rexfoot.com' ),
+		3 => array( 'https://souss-actualites.com/author/hicham-jikh-cheddad/', 'https://rexfoot.com' ),
+	);
+
 	foreach ( $data as $key => $entity ) {
 		if ( ! is_array( $entity ) || empty( $entity['@type'] ) ) {
 			continue;
@@ -44,11 +55,16 @@ add_filter( 'rank_math/json_ld', function ( $data ) {
 		if ( $bio ) {
 			$data[ $key ]['description'] = $bio;
 		}
-		// Hicham Jikh Cheddad (user #1, user_nicename "hicham-jikh-cheddad" depuis le
-		// 2026-12-11, anciennement "lahcen") : titre de poste absent de l'interface
-		// gratuite de Rank Math, ajoute ici. Ne concerne aucun autre auteur.
-		if ( 1 === $uid ) {
-			$data[ $key ]['jobTitle'] = 'Directeur de la publication de Souss Actualités';
+		if ( isset( $sa_hicham_extra_links[ $uid ] ) ) {
+			$data[ $key ]['jobTitle'] = $sa_hicham_job_title;
+
+			$same_as = isset( $entity['sameAs'] ) && is_array( $entity['sameAs'] ) ? $entity['sameAs'] : array();
+			foreach ( $sa_hicham_extra_links[ $uid ] as $link ) {
+				if ( ! in_array( $link, $same_as, true ) ) {
+					$same_as[] = $link;
+				}
+			}
+			$data[ $key ]['sameAs'] = $same_as;
 		}
 	}
 	return $data;
