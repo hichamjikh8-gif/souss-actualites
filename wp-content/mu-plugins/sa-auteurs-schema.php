@@ -1,23 +1,73 @@
 <?php
 /**
  * Plugin Name: SA Auteurs et schema
- * Description: 1) Affiche la biographie de l'auteur sur sa page auteur. 2) Ajoute la biographie (et le jobTitle + sameAs croise des deux comptes de Hicham Jikh Cheddad) dans le schema Rank Math (Person). 3) Retire les doublons NewsArticle / Open Graph (Rank Math reste la seule source).
+ * Description: 1) Affiche la biographie (et la vraie photo si disponible) de l'auteur sur sa
+ *              page auteur. 2) Ajoute la biographie (et le jobTitle + sameAs croise des deux
+ *              comptes + photo de Hicham Jikh Cheddad) dans le schema Rank Math (Person).
+ *              3) Retire les doublons NewsArticle / Open Graph (Rank Math reste la seule
+ *              source). 4) Remplace le Gravatar (silhouette generique quand aucune photo n'est
+ *              configuree sur gravatar.com) par la vraie photo deja en ligne sur le site,
+ *              partout ou WordPress affiche un avatar pour cet auteur.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-// 1) Biographie sous le titre de la page auteur.
+/**
+ * Vraie photo (hebergee sur souss-actualites.com) a utiliser a la place du Gravatar pour un
+ * auteur donne, si on en a une. Centralisee ici pour servir a la fois l'affichage et le schema.
+ * Hicham Jikh Cheddad (#1) a une vraie photo deja en ligne (deja utilisee sur /la-redaction/,
+ * dans le sitemap) mais son adresse n'a pas de photo configuree sur gravatar.com : sans ca,
+ * Google (et tout visiteur sans gravatar) ne voit qu'une silhouette generique "mystery man".
+ */
+function sa_author_photo( $user_id ) {
+	$photos = array(
+		1 => array(
+			'url'    => 'https://souss-actualites.com/wp-content/uploads/2026/11/hicham-jikh-cheddad-directeur-souss-actualites-hd.jpg',
+			'width'  => 800,
+			'height' => 800,
+			'alt'    => 'Hicham Jikh Cheddad, directeur de Souss Actualités',
+		),
+	);
+	return $photos[ $user_id ] ?? null;
+}
+
+// 1) Photo (si disponible) + biographie sous le titre de la page auteur.
 add_filter( 'render_block', function ( $html, $block ) {
 	if ( ! is_author() || 'core/query-title' !== ( $block['blockName'] ?? '' ) ) {
 		return $html;
 	}
-	$bio = get_the_author_meta( 'description', (int) get_queried_object_id() );
-	if ( ! $bio ) {
-		return $html;
+	$uid   = (int) get_queried_object_id();
+	$photo = sa_author_photo( $uid );
+	if ( $photo ) {
+		$html .= '<img src="' . esc_url( $photo['url'] ) . '" width="' . (int) $photo['width'] . '" height="' . (int) $photo['height'] . '" alt="' . esc_attr( $photo['alt'] ) . '" style="width:120px;height:120px;border-radius:50%;object-fit:cover;margin:12px 0;display:block;" />';
 	}
-	return $html . '<p class="sa-author-bio" style="max-width:720px;margin:12px 0 24px;font-size:1.05em;line-height:1.6;">' . esc_html( $bio ) . '</p>';
+	$bio = get_the_author_meta( 'description', $uid );
+	if ( $bio ) {
+		$html .= '<p class="sa-author-bio" style="max-width:720px;margin:12px 0 24px;font-size:1.05em;line-height:1.6;">' . esc_html( $bio ) . '</p>';
+	}
+	return $html;
+}, 10, 2 );
+
+// 4) Remplace le Gravatar par la vraie photo pour les auteurs qui en ont une (voir
+// sa_author_photo ci-dessus). N'affecte que les auteurs listes ; les autres gardent Gravatar.
+add_filter( 'get_avatar_url', function ( $url, $id_or_email ) {
+	$user = false;
+	if ( $id_or_email instanceof WP_User ) {
+		$user = $id_or_email;
+	} elseif ( is_numeric( $id_or_email ) ) {
+		$user = get_user_by( 'id', $id_or_email );
+	} elseif ( is_object( $id_or_email ) && isset( $id_or_email->user_id ) ) {
+		$user = get_user_by( 'id', (int) $id_or_email->user_id );
+	} elseif ( is_string( $id_or_email ) ) {
+		$user = get_user_by( 'email', $id_or_email );
+	}
+	if ( ! $user ) {
+		return $url;
+	}
+	$photo = sa_author_photo( $user->ID );
+	return $photo ? $photo['url'] : $url;
 }, 10, 2 );
 
 // 2) Biographie dans le schema Person de Rank Math.
@@ -55,6 +105,19 @@ add_filter( 'rank_math/json_ld', function ( $data ) {
 		if ( $bio ) {
 			$data[ $key ]['description'] = $bio;
 		}
+
+		$photo = sa_author_photo( $uid );
+		if ( $photo ) {
+			$data[ $key ]['image'] = array(
+				'@type'   => 'ImageObject',
+				'@id'     => $photo['url'],
+				'url'     => $photo['url'],
+				'width'   => $photo['width'],
+				'height'  => $photo['height'],
+				'caption' => $photo['alt'],
+			);
+		}
+
 		if ( isset( $sa_hicham_extra_links[ $uid ] ) ) {
 			$data[ $key ]['jobTitle'] = $sa_hicham_job_title;
 
