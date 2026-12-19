@@ -1069,6 +1069,13 @@ add_action( 'rest_api_init', function () {
 		'callback'            => function ( WP_REST_Request $request ) use ( $shape_event ) {
 			global $wpdb;
 			$title = sanitize_text_field( (string) $request->get_param( 'title' ) );
+			// sanitize_text_field() ne reduit que les espaces ASCII ; un espace insecable
+			// (frequent dans les titres generes par l'agent, typographie "Lieu : Phrase")
+			// passe au travers et finit affiche comme un double espace. Sans effet sur un
+			// titre deja propre (idempotent).
+			if ( function_exists( 'sa_seo_clean_whitespace' ) ) {
+				$title = sa_seo_clean_whitespace( $title );
+			}
 			if ( '' === $title ) {
 				return new WP_Error( 'bad_request', 'Titre requis.', array( 'status' => 400 ) );
 			}
