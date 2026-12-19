@@ -7,7 +7,11 @@
  *              3) Retire les doublons NewsArticle / Open Graph (Rank Math reste la seule
  *              source). 4) Remplace le Gravatar (silhouette generique quand aucune photo n'est
  *              configuree sur gravatar.com) par la vraie photo deja en ligne sur le site,
- *              partout ou WordPress affiche un avatar pour cet auteur.
+ *              partout ou WordPress affiche un avatar pour cet auteur. 5) Corrige le headline
+ *              NewsArticle du schema Rank Math, qui reprend le titre SEO (titre + " | Souss
+ *              Actualites") tronque a l'aveugle vers 110 caracteres : sur les titres longs ca
+ *              laisse un fragment du nom de la marque ("... | Souss"). Le headline redevient le
+ *              titre editorial seul, espaces normalises, tronque proprement si besoin.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -157,3 +161,36 @@ add_action( 'wp_head', function () {
 		}
 	}
 }, -1000 );
+
+// 5) Le headline NewsArticle de Rank Math reprend le titre SEO (titre + " | Souss Actualites"),
+// tronque a l'aveugle vers 110 caracteres sur un mot entier : sur les titres longs, ca laisse un
+// fragment du nom de marque en fin de headline ("... | Souss"). Google veut le titre editorial
+// de l'article dans "headline", pas le titre SEO avec son suffixe de marque : on le reconstruit
+// ici a partir du vrai titre du post, espaces/insecables multiples reduits a un seul.
+add_filter( 'rank_math/json_ld', function ( $data ) {
+	if ( ! is_array( $data ) || ! is_singular( 'post' ) ) {
+		return $data;
+	}
+
+	$title = html_entity_decode( wp_strip_all_tags( get_the_title( get_queried_object_id() ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	$title = trim( preg_replace( '/[\s\x{00A0}]+/u', ' ', $title ) );
+	if ( '' === $title ) {
+		return $data;
+	}
+
+	if ( mb_strlen( $title ) > 110 ) {
+		$cut        = mb_substr( $title, 0, 110 );
+		$last_space = mb_strrpos( $cut, ' ' );
+		if ( false !== $last_space ) {
+			$cut = mb_substr( $cut, 0, $last_space );
+		}
+		$title = rtrim( $cut, " ,;:–-" ) . '…';
+	}
+
+	foreach ( $data as $key => $entity ) {
+		if ( is_array( $entity ) && ! empty( $entity['@type'] ) && in_array( 'NewsArticle', (array) $entity['@type'], true ) ) {
+			$data[ $key ]['headline'] = $title;
+		}
+	}
+	return $data;
+}, 99 );
