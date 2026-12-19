@@ -25,20 +25,19 @@ add_filter( 'xmlrpc_enabled', '__return_false' );
 // lister les utilisateurs (role editeur/administrateur) peut interroger
 // /wp/v2/users ou /wp/v2/users/<id> ; une requete anonyme ou d'un
 // contributeur/auteur recoit une erreur claire au lieu de la liste complete.
-add_filter( 'rest_endpoints', function ( $endpoints ) {
-	foreach ( array( '/wp/v2/users', '/wp/v2/users/(?P<id>[\d]+)' ) as $route ) {
-		if ( empty( $endpoints[ $route ] ) ) {
-			continue;
-		}
-		foreach ( $endpoints[ $route ] as $key => $handler ) {
-			if ( isset( $handler['methods']['GET'] ) ) {
-				$endpoints[ $route ][ $key ]['permission_callback'] = function () {
-					return current_user_can( 'list_users' )
-						? true
-						: new WP_Error( 'rest_forbidden', 'Non autorise.', array( 'status' => 401 ) );
-				};
-			}
-		}
+// (rest_authentication_errors, pas rest_endpoints : plus fiable, verifie au
+// moment de la requete plutot que de modifier la table des routes.)
+add_filter( 'rest_authentication_errors', function ( $result ) {
+	if ( ! empty( $result ) ) {
+		return $result; // deja une erreur, ou deja authentifie : ne pas ecraser.
 	}
-	return $endpoints;
+	if ( current_user_can( 'list_users' ) ) {
+		return $result;
+	}
+	$path       = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_parse_url( $_SERVER['REQUEST_URI'], PHP_URL_PATH ) : '';
+	$rest_route = isset( $_GET['rest_route'] ) ? (string) $_GET['rest_route'] : ''; // permaliens simples (?rest_route=/wp/v2/users)
+	if ( preg_match( '#/wp-json/wp/v2/users(/\d+)?/?$#', $path ) || preg_match( '#^/wp/v2/users(/\d+)?/?$#', $rest_route ) ) {
+		return new WP_Error( 'rest_forbidden', 'Non autorise.', array( 'status' => 401 ) );
+	}
+	return $result;
 } );
