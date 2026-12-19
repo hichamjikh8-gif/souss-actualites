@@ -49,6 +49,9 @@ if ( ! function_exists( 'sa_seo_build_description' ) ) {
 	function sa_seo_build_description( $text, $max_length = 155, $min_length = 40, $more_text = '' ) {
 		$normalize = function ( $raw ) {
 			$raw = wp_strip_all_tags( (string) $raw );
+			// wp_strip_all_tags() ne decode pas les entites : "&nbsp;" entre deux blocs
+			// Gutenberg resterait sinon visible tel quel dans la description.
+			$raw = html_entity_decode( $raw, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 			$raw = preg_replace( '#https?://\S+#i', '', $raw ); // liens video/sources collent en texte brut
 			return trim( preg_replace( '/[\s\x{00A0}]+/u', ' ', $raw ) );
 		};
@@ -148,14 +151,16 @@ add_action( 'save_post_post', 'sa_seo_sync_on_save', 20, 2 );
  * sa_seo_apply_to_post() : complète le titre SEO existant (ou celui du post)
  * avec le suffixe du site, et regénère la description si elle est tronquée,
  * absente, ou hors de la cible 150-160 caractères (v3 : la v2 ne corrigeait
- * que les descriptions trop longues, pas les trop courtes). Ne touche jamais
- * le titre/contenu de l'article lui-même.
+ * que les descriptions trop longues, pas les trop courtes ; v4 : les entites
+ * HTML type "&nbsp;" entre deux blocs Gutenberg n'etaient pas decodees et
+ * pouvaient apparaitre telles quelles). Ne touche jamais le titre/contenu de
+ * l'article lui-même.
  */
 function sa_seo_backfill_existing_posts() {
-	if ( get_option( 'sa_seo_backfill_v3_done' ) ) {
+	if ( get_option( 'sa_seo_backfill_v4_done' ) ) {
 		return;
 	}
-	update_option( 'sa_seo_backfill_v3_done', 1, true );
+	update_option( 'sa_seo_backfill_v4_done', 1, true );
 
 	if ( function_exists( 'set_time_limit' ) ) {
 		@set_time_limit( 300 ); // phpcs:ignore
@@ -180,7 +185,7 @@ function sa_seo_backfill_existing_posts() {
 
 		$desc = (string) get_post_meta( $post_id, 'rank_math_description', true );
 		$len  = mb_strlen( $desc );
-		if ( '' === $desc || $len < 150 || $len > 160 || ! sa_seo_ends_properly( $desc ) || stripos( $desc, 'http' ) !== false ) {
+		if ( '' === $desc || $len < 150 || $len > 160 || ! sa_seo_ends_properly( $desc ) || stripos( $desc, 'http' ) !== false || preg_match( '/&[a-zA-Z#0-9]+;/', $desc ) ) {
 			$excerpt = get_post_field( 'post_excerpt', $post_id );
 			$content = get_post_field( 'post_content', $post_id );
 			if ( trim( wp_strip_all_tags( $excerpt ) ) !== '' ) {
@@ -195,7 +200,7 @@ function sa_seo_backfill_existing_posts() {
 		}
 	}
 
-	error_log( sprintf( '[sa-seo-defaults] backfill v3 termine : %d description(s) ajustee(s) sur %d article(s).', $fixed, count( $post_ids ) ) );
+	error_log( sprintf( '[sa-seo-defaults] backfill v4 termine : %d description(s) ajustee(s) sur %d article(s).', $fixed, count( $post_ids ) ) );
 }
 add_action( 'init', 'sa_seo_backfill_existing_posts' );
 
