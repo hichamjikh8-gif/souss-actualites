@@ -28,10 +28,15 @@ if [ -s "$SA_SALTS" ]; then
   done < "$SA_SALTS"
 fi
 
-# Mises à jour de sécurité WordPress (même branche, ex. 7.1.3 -> 7.1.5) : le cœur vient de l'image
-# Docker et repartirait de l'ancienne version à chaque conteneur ; on l'aligne au démarrage, en
-# arrière-plan pour ne pas retarder nginx. En cas d'échec réseau, le site reste sur la version de l'image.
-( wp --allow-root --path=/var/www/html core update --minor >/dev/null 2>&1 \
+# Mises à jour de sécurité WordPress : le cœur vient de l'image Docker et
+# repartirait de l'ancienne version à chaque conteneur ; on l'aligne au
+# démarrage, en arrière-plan pour ne pas retarder nginx. En cas d'échec
+# réseau, le site reste sur la version de l'image. Sans --minor (audit
+# securite 2026-12-19 : 7.1.5 -> 7.2 applique manuellement, --minor l'aurait
+# sinon annule au premier redeploiement) : les versions majeures suivent
+# maintenant aussi automatiquement, pas seulement les correctifs de securite
+# dans la meme branche.
+( wp --allow-root --path=/var/www/html core update >/dev/null 2>&1 \
     && wp --allow-root --path=/var/www/html core update-db >/dev/null 2>&1 ) &
 
 # WP Super Cache : wp-content/advanced-cache.php, wp-content/wp-cache-config.php et la

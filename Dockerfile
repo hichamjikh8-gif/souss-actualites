@@ -75,7 +75,10 @@ RUN curl -L "https://downloads.wordpress.org/theme/extendable.latest-stable.zip"
     && rm /tmp/cfm.zip \
     && curl -L "https://downloads.wordpress.org/plugin/fast-indexing-api.latest-stable.zip" -o /tmp/fia.zip \
     && unzip -q /tmp/fia.zip -d /var/www/html/wp-content/plugins/ \
-    && rm /tmp/fia.zip
+    && rm /tmp/fia.zip \
+    && curl -L "https://downloads.wordpress.org/plugin/two-factor.latest-stable.zip" -o /tmp/tf.zip \
+    && unzip -q /tmp/tf.zip -d /var/www/html/wp-content/plugins/ \
+    && rm /tmp/tf.zip
 
 COPY start.sh /start.sh
 COPY cleanup-wordfence.sh /cleanup-wordfence.sh
