@@ -99,6 +99,21 @@ function sst_ia( WP_REST_Request $req ) {
 		. '"description": "texte pour réseaux sociaux (2 phrases)", "hashtags": ["#..."], "keywords_images": ["mots-clés"]}'
 		. "\n\nTITRE: {$title}\n\nARTICLE:\n{$content}";
 
+	$darija = isset( $job['langue'] ) && 'ary' === $job['langue'];
+	if ( $darija ) {
+		$prompt = "Tu es le rédacteur vidéo de Souss Actualités, journal d'Agadir. À partir de l'article ci-dessous, écris le texte d'une vidéo "
+			. "verticale d'environ 60 secondes (130 à 150 mots) EN DARIJA MAROCAINE (الدارجة المغربية), en lettres arabes, telle qu'on la parle "
+			. "au Maroc : vocabulaire et grammaire marocains (كاين، دابا، شنو، ديال، غادي، بزاف، هاد، اللي، ماكاينش…), jamais d'arabe classique ni "
+			. "d'égyptien ou d'oriental. Registre d'un journaliste marocain qui parle aux gens : naturel, clair et respectueux, sans argot ni "
+			. "plaisanterie, digne si le sujet est un deuil ou un drame. Fidèle à l'article : aucun fait ajouté, déclarations attribuées, "
+			. "hypothèses et accusations présentées comme telles, noms propres et chiffres exacts. Phrases courtes, faciles à lire à voix haute. "
+			. "Donne aussi le titre en darija et une accroche d'ouverture de 3 à 5 mots en darija (pas d'exagération, pas de point d'exclamation, "
+			. "pas de guillemets, pas d'emoji ; une déclaration ou une hypothèse ne doit pas devenir un fait). "
+			. 'Réponds UNIQUEMENT en JSON: {"titre": "titre en darija", "lines": ["phrase 1", "phrase 2"], "accroche": "3 à 5 mots", '
+			. '"description": "texte pour réseaux sociaux en darija (2 phrases)", "hashtags": ["#..."], "keywords_images": ["mots-clés"]}'
+			. "\n\nTITRE: {$title}\n\nARTICLE:\n{$content}";
+	}
+
 	set_transient( $day, $count + 1, DAY_IN_SECONDS );
 	$r = wp_remote_post( 'https://api.anthropic.com/v1/messages', array(
 		'timeout' => 90,
@@ -125,6 +140,8 @@ function sst_ia( WP_REST_Request $req ) {
 		return new WP_REST_Response( array( 'error' => 'réponse illisible' ), 502 );
 	}
 	$out = array(
+		'langue'          => $darija ? 'ary' : '',
+		'titre'           => isset( $data['titre'] ) ? (string) $data['titre'] : '',
 		'lines'           => array_values( array_map( 'strval', $data['lines'] ) ),
 		'accroche'        => isset( $data['accroche'] ) ? (string) $data['accroche'] : '',
 		'description'     => isset( $data['description'] ) ? (string) $data['description'] : '',

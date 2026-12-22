@@ -203,7 +203,7 @@ function sst_webhook( WP_REST_Request $req ) {
 		return array( 'ok' => true );
 	}
 	if ( in_array( $low, array( '/start', 'aide', '/aide', 'help', '/help' ), true ) ) {
-		sst_say( $chat, "1) Envoyez le lien de l'article\n2) Envoyez vos photos\n3) Écrivez « video »\n\nOptions : arabe, complet, femme, musique mozart / beethoven / chopin / vivaldi / bach / sans\n« annuler » pour recommencer." );
+		sst_say( $chat, "1) Envoyez le lien de l'article\n2) Envoyez vos photos\n3) Écrivez « video »\n\nOptions : arabe, darija, complet, femme, musique mozart / beethoven / chopin / vivaldi / bach / sans\n« annuler » pour recommencer." );
 		return array( 'ok' => true );
 	}
 	if ( preg_match( '#^/?(video|vidéo|فيديو)$#u', $low ) ) {
@@ -212,6 +212,7 @@ function sst_webhook( WP_REST_Request $req ) {
 	// Options
 	$known = false;
 	if ( preg_match( '#^(arabe|عربي|العربية)$#u', $low ) ) { $s['opts']['langue'] = 'ar'; $known = true; }
+	if ( preg_match( '#^(darija|marocain|الدارجة|دارجة|المغربية)$#u', $low ) ) { $s['opts']['langue'] = 'ary'; $s['opts']['voix_ar'] = 'ar-MA-JamalNeural'; $known = true; }
 	if ( preg_match( '#^(fran[cç]ais)$#u', $low ) ) { $s['opts']['langue'] = 'fr'; $known = true; }
 	if ( 'complet' === $low ) { $s['opts']['mode'] = 'complet'; $known = true; }
 	if ( 'résumé' === $low || 'resume' === $low ) { $s['opts']['mode'] = 'resume'; $known = true; }
