@@ -168,7 +168,9 @@ def claude_summary():
         log("Résumé Claude indisponible:", e)
         return None
 
-mode = "resume" if DARIJA else CFG.get("mode", "resume")
+mode = CFG.get("mode", "resume")
+# Darija : un lien est réécrit par Claude ; un texte collé en « complet » est déjà en darija et se lit tel quel (gratuit)
+if DARIJA and CFG.get("url"): mode = "resume"
 if mode == "complet":
     LINES = [s for p in PARAS for s in sentences(p)]
 else:
