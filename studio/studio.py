@@ -98,9 +98,11 @@ if _letters and sum(c.isupper() for c in _letters) / len(_letters) > 0.7:
 _sample = TITLE + " " + " ".join(PARAS[:5])
 _ar = len(re.findall(r"[\u0600-\u06FF]", _sample)); _lat = len(re.findall(r"[A-Za-zÀ-ÿ]", _sample))
 LANG = CFG.get("langue", "auto")
+DARIJA = LANG == "ary"  # arabe marocain : même habillage que l'arabe, mais texte réécrit en darija par Claude
+if DARIJA: LANG = "ar"
 if LANG not in ("fr", "ar"): LANG = "ar" if _ar > _lat else "fr"
 AR = LANG == "ar"
-log("Langue:", LANG)
+log("Langue:", "darija" if DARIJA else LANG)
 BYLINE = WP_AUTHOR or CFG.get("byline") or "Hicham Jikh Cheddad"
 if AR and BYLINE.strip().lower() in ("hicham jikh cheddad", "hicham jikh"): BYLINE = "هشام جيخ شداد"
 CAT_AR = {"économie": "اقتصاد", "sport": "رياضة", "politique": "سياسة", "société": "مجتمع", "culture": "ثقافة",
@@ -142,7 +144,7 @@ def site_ia():
     return _SITE_IA["r"]
 def claude_summary():
     key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
+    if not key or DARIJA:  # la consigne « darija » est dans le résumé fait par le site
         return site_ia()
     art = "\n\n".join(PARAS)[:20000]
     prompt = (
@@ -166,13 +168,18 @@ def claude_summary():
         log("Résumé Claude indisponible:", e)
         return None
 
-mode = CFG.get("mode", "resume")
+mode = "resume" if DARIJA else CFG.get("mode", "resume")
 if mode == "complet":
     LINES = [s for p in PARAS for s in sentences(p)]
 else:
     data = claude_summary()
     if data:
         LINES = data["lines"]; SOCIAL = data
+        if DARIJA:
+            if data.get("langue") != "ary" or not (data.get("titre") or "").strip(): raise SystemExit("Darija : le site n'a pas rendu un texte en darija")
+            TITLE = data["titre"].strip().rstrip(".…").strip()
+    elif DARIJA:  # sans Claude, on lirait l'article en arabe classique ou en français : mieux vaut échouer
+        raise SystemExit("Darija : réécriture indisponible, réessayez plus tard")
     else:  # résumé extractif: chapeau + première phrase de chaque intertitre/paragraphe
         LINES, words = [], 0
         for i, p in enumerate(PARAS):
@@ -257,6 +264,7 @@ def say_kokoro(txt):
     if kok is None: kok = Kokoro(f"{KD}/kokoro-v1.0.onnx", f"{KD}/voices-v1.0.bin")
     a, r = kok.create(spoken(txt), voice="ff_siwis", speed=speed, lang="fr-fr"); return a, r, None
 VOICE = CFG.get("voix_ar", "ar-SA-HamedNeural") if AR else CFG.get("voix_fr", "fr-FR-HenriNeural")
+if DARIJA and not VOICE.startswith("ar-MA-"): VOICE = "ar-MA-JamalNeural"
 def neural_text(txt):
     t_ = txt.replace("«", "").replace("»", "").replace("ᵉ", "e")
     for a_, b_ in {r"\bMDH\b": "millions de dirhams", r"\bMMDH\b": "milliards de dirhams", r"\bDH\b": "dirhams"}.items():
