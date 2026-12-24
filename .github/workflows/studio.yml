@@ -57,6 +57,10 @@ jobs:
           mkdir -p studio/models && cd studio/models
           for f in kokoro-v1.0.onnx voices-v1.0.bin; do [ -f $f ] || curl -sSL -o $f https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/$f; done
           for f in ar_JO-kareem-medium.onnx ar_JO-kareem-medium.onnx.json; do [ -f $f ] || curl -sSL -o $f https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/kareem/medium/$f; done
+      - name: Écoute des paroles (chansons seulement)
+        if: steps.job.outputs.dir != '' && hashFiles(format('{0}/audio/*', steps.job.outputs.dir)) != ''
+        continue-on-error: true
+        run: pip install -q faster-whisper==1.2.1
       - name: Fabriquer la vidéo
         if: steps.job.outputs.dir != ''
         env:

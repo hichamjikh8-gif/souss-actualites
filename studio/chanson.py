@@ -1,0 +1,128 @@
+"""Mode « Ma chanson » : la chanson fournie remplace la voix, et ses paroles deviennent les sous-titres karaoké.
+Les mots sont écoutés avec Whisper, puis recalés sur les paroles écrites (l'écran affiche toujours le texte de Hicham)."""
+import difflib, re, subprocess, unicodedata
+
+AUDIO_EXT = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac")
+
+def trouver(job):
+    d = job / "audio"
+    return next((f for f in sorted(d.iterdir()) if f.suffix.lower() in AUDIO_EXT), None) if d.exists() else None
+
+def lignes(texte):
+    """Paroles sans les indications de scène : [Refrain], (couplet), emojis seuls."""
+    out = []
+    for l in (texte or "").splitlines():
+        l = re.sub(r"\[[^\]]*\]", " ", l)
+        l = re.sub(r"\s+", " ", l).strip()
+        if re.search(r"\w", l): out.append(l)
+    return out
+
+def norm(w):
+    w = unicodedata.normalize("NFKD", w.lower())
+    return "".join(c for c in w if c.isalnum() and not unicodedata.combining(c))
+
+def duree(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    return float(r.stdout.strip())
+
+def preparer(src, dest, debut=0.0, longueur=0.0):
+    """Copie l'extrait voulu en WAV stéréo ; petit fondu quand on coupe dans la chanson."""
+    total = duree(src)
+    debut = debut if 0 <= debut < total - 3 else 0.0
+    dur = min(longueur, total - debut) if longueur else total - debut
+    f = ["loudnorm=I=-14:TP=-1.5"]
+    if debut > 0: f.append("afade=t=in:d=0.25")
+    if debut + dur < total - 0.5: f.append(f"afade=t=out:st={max(dur - 1.8, 0):.2f}:d=1.8")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{debut:.3f}", "-i", str(src), "-t", f"{dur:.3f}", "-map", "0:a:0",
+                    "-af", ",".join(f), "-ar", "44100", "-ac", "2", str(dest)], check=True)
+    return debut, dur
+
+def ecouter(src, log):
+    """[(début, fin, mot)] sur la chanson entière, ou [] si Whisper n'est pas disponible."""
+    try:
+        from faster_whisper import WhisperModel
+        m = WhisperModel("small", device="cpu", compute_type="int8")
+        segs, _ = m.transcribe(str(src), word_timestamps=True, multilingual=True, condition_on_previous_text=False, beam_size=5)
+        mots = [(w.start, w.end, w.word.strip()) for s in segs for w in (s.words or []) if norm(w.word)]
+        log("Écoute de la chanson:", len(mots), "mots entendus")
+        return mots
+    except Exception as e:
+        log("Écoute de la chanson impossible, minutage estimé:", e)
+        return []
+
+def _pareils(a, b):
+    return a == b or (min(len(a), len(b)) > 3 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.72)
+
+def reperes(par, ent):
+    """Alignement global paroles/mots entendus (Needleman-Wunsch) → {indice parole: indice entendu}."""
+    n, m = len(par), len(ent)
+    gap, S = -0.4, [[0.0] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1): S[i][0] = i * gap
+    for j in range(1, m + 1): S[0][j] = j * gap
+    eq = {}
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            k = (par[i - 1], ent[j - 1])
+            if k not in eq: eq[k] = (1.0 + min(len(k[0]), 8) * 0.1) if _pareils(*k) else -1.0
+            S[i][j] = max(S[i - 1][j - 1] + eq[k], S[i - 1][j] + gap, S[i][j - 1] + gap)
+    i, j, res = n, m, {}
+    while i and j:
+        s = eq[(par[i - 1], ent[j - 1])]
+        if abs(S[i][j] - (S[i - 1][j - 1] + s)) < 1e-9:
+            if s > 0: res[i - 1] = j - 1
+            i -= 1; j -= 1
+        elif abs(S[i][j] - (S[i - 1][j] + gap)) < 1e-9: i -= 1
+        else: j -= 1
+    return res
+
+def _repartir(mots, a, b):
+    tot = sum(len(w) + 1 for w in mots) or 1; t, out = a, []
+    for w in mots:
+        d = (b - a) * (len(w) + 1) / tot; out.append((t, t + d)); t += d
+    return out
+
+def minuter(lgs, entendus, total):
+    """→ [[(début, fin, mot)…] par ligne] sur la chanson entière."""
+    plats = [(li, w) for li, l in enumerate(lgs) for w in l.split()]
+    mots = [w for _, w in plats]
+    rep = reperes([norm(w) for w in mots], [norm(e[2]) for e in entendus]) if mots and entendus else {}
+    if len(rep) < max(4, 0.2 * len(mots)):
+        a = entendus[0][0] if entendus else min(1.0, total * 0.02)
+        b = entendus[-1][1] if entendus else total * 0.97
+        temps = _repartir(mots, a, max(b, a + 1))
+    else:
+        temps = [None] * len(mots)
+        for i, j in rep.items(): temps[i] = (entendus[j][0], max(entendus[j][1], entendus[j][0] + 0.08))
+        cles = sorted(rep)
+        for x, y in zip(cles, cles[1:]):
+            if y - x > 1: 
+                a, b = temps[x][1], max(temps[y][0], temps[x][1])
+                for k, tt in zip(range(x + 1, y), _repartir(mots[x + 1:y], a, b)): temps[k] = tt
+        PAR_CAR = 0.075  # débit de rap moyen : sert aux mots avant le premier et après le dernier repère
+        t = temps[cles[0]][0]
+        for k in range(cles[0] - 1, -1, -1):
+            d = (len(mots[k]) + 1) * PAR_CAR; temps[k] = (max(t - d, 0), max(t, 0)); t -= d
+        t = temps[cles[-1]][1]
+        for k in range(cles[-1] + 1, len(mots)):
+            d = (len(mots[k]) + 1) * PAR_CAR; temps[k] = (min(t, total), min(t + d, total)); t += d
+    out = [[] for _ in lgs]
+    for (li, w), (a, b) in zip(plats, temps): out[li].append((a, b, w))
+    return out, len(rep), len(mots)
+
+def segments(src, paroles, debut, dur, log):
+    """Même format que la voix : [{text, start, end, words}], limité à l'extrait."""
+    ent = ecouter(src, log); lgs = lignes(paroles)
+    if lgs:
+        par_ligne, ok, tot = minuter(lgs, ent, duree(src))
+        log("Paroles recalées:", ok, "mots repérés sur", tot)
+    else:  # sans paroles écrites : on affiche ce qui est entendu
+        par_ligne, cur = [], []
+        for w in ent:
+            if cur and (w[0] - cur[-1][1] > 0.6 or len(cur) >= 9): par_ligne.append(cur); cur = []
+            cur.append(w)
+        if cur: par_ligne.append(cur)
+    segs = []
+    for l in par_ligne:
+        ws = [(max(a - debut, 0), min(b - debut, dur), w) for a, b, w in l if b - a > 0.005 and b > debut + 0.05 and a < debut + dur - 0.15]
+        if ws: segs.append({"text": " ".join(w[2] for w in ws), "start": ws[0][0], "end": ws[-1][1], "words": ws})
+    return segs

@@ -68,6 +68,25 @@
   </div>
 </div>
 
+<div class="card" id="sas-songcard">
+  <label style="margin-top:0">🎤 Ma chanson <span class="muted" style="font-weight:400">(facultatif : elle remplace la voix et la musique)</span></label>
+  <div class="drop" id="sas-songdrop"><b style="font-size:18px">🎵 Cliquez ici pour choisir votre chanson</b><br><span class="muted">Fichier MP3, WAV ou M4A téléchargé depuis Suno</span></div>
+  <input type="file" id="sas-songfile" accept="audio/*,.mp3,.wav,.m4a" style="display:none">
+  <div id="sas-songbox" style="display:none">
+    <p style="margin:12px 0 6px"><b id="sas-songname"></b> <a href="#" id="sas-songdel" style="color:#ff6b6b">Retirer</a></p>
+    <audio id="sas-songplay" controls style="width:100%"></audio>
+    <label>Titre de la vidéo <span class="muted" style="font-weight:400">(vide = titre de l’article)</span></label>
+    <input type="text" id="sas-songtitle" placeholder="Ex : Mi lengua no es un muro, es un puente">
+    <label>Paroles <span class="muted" style="font-weight:400">(elles s’affichent mot par mot)</span></label>
+    <textarea id="sas-paroles" placeholder="Collez ici les paroles de la chanson…"></textarea>
+    <div class="row">
+      <div><label>Durée</label><select id="sas-songdur"><option value="0">Toute la chanson</option><option value="90">1 min 30 s</option><option value="60">1 minute (TikTok)</option><option value="45">45 secondes (TikTok)</option><option value="30">30 secondes</option></select></div>
+      <div><label>Commencer à</label><input type="text" id="sas-songstart" value="0:00" placeholder="0:00"><button type="button" class="btn" id="sas-songhere">⏱ Commencer là où j’écoute</button></div>
+    </div>
+  </div>
+  <a class="btn" href="https://suno.com/create" target="_blank" rel="noopener">🎤 Ouvrir Suno</a>
+</div>
+
 <div class="card">
   <label style="margin-top:0">Mouvement des photos</label>
   <select id="sas-effet"><option value="3d">✨ Effet 3D par IA (la caméra entre dans la photo)</option><option value="2d">Zoom classique</option></select>
@@ -148,6 +167,21 @@ $("sas-files").onchange=e=>addFiles(e.target.files);
 drop.addEventListener("drop",e=>addFiles(e.dataTransfer.files));
 function addFiles(list){for(const f of list){if(f.size>90e6){alert(f.name+" : fichier trop lourd (max 90 Mo)");continue}files.push(f)}draw()}
 function draw(){const t=$("sas-thumbs");t.innerHTML="";files.forEach((f,i)=>{const d=document.createElement("div");const u=URL.createObjectURL(f);d.innerHTML=(f.type.startsWith("video")?'<video src="'+u+'" muted></video>':'<img src="'+u+'">')+'<b title="Retirer">✕</b>';d.querySelector("b").onclick=()=>{files.splice(i,1);draw()};t.appendChild(d)})}
+let song=null;
+const secs=v=>(v||"0").trim().split(":").reduce((a,x)=>a*60+(parseFloat(x.replace(",","."))||0),0);
+function setSong(f){
+  if(f&&f.size>40e6){alert("Chanson trop lourde (max 40 Mo). Choisissez le format MP3.");return}
+  if(f&&!/\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(f.name)){alert("Choisissez un fichier audio (MP3, WAV ou M4A).");return}
+  song=f||null;$("sas-songbox").style.display=song?"":"none";$("sas-songdrop").style.display=song?"none":"";$("sas-songfile").value="";
+  if(song){$("sas-songname").textContent="🎵 "+song.name;$("sas-songplay").src=URL.createObjectURL(song)}else{$("sas-songplay").pause();$("sas-songplay").removeAttribute("src")}
+}
+$("sas-songdrop").onclick=()=>$("sas-songfile").click();
+$("sas-songfile").onchange=e=>{if(e.target.files[0])setSong(e.target.files[0])};
+["dragenter","dragover"].forEach(ev=>$("sas-songdrop").addEventListener(ev,e=>{e.preventDefault();$("sas-songdrop").classList.add("hov")}));
+["dragleave","drop"].forEach(ev=>$("sas-songdrop").addEventListener(ev,e=>{e.preventDefault();$("sas-songdrop").classList.remove("hov")}));
+$("sas-songdrop").addEventListener("drop",e=>{if(e.dataTransfer.files[0])setSong(e.dataTransfer.files[0])});
+$("sas-songdel").onclick=e=>{e.preventDefault();setSong(null)};
+$("sas-songhere").onclick=()=>{const t=Math.floor($("sas-songplay").currentTime||0);$("sas-songstart").value=Math.floor(t/60)+":"+String(t%60).padStart(2,"0")};
 async function gh(path,opt={}){opt.headers=Object.assign({"Authorization":"Bearer "+TOKEN,"Accept":"application/vnd.github+json"},opt.headers||{});const r=await fetch(API+path,opt);if(!r.ok&&r.status!=404)throw new Error("GitHub "+r.status+" "+(await r.text()).slice(0,200));return r.status==404?null:r.json()}
 function b64(buf){let s="",b=new Uint8Array(buf),c=0x8000;for(let i=0;i<b.length;i+=c)s+=String.fromCharCode.apply(null,b.subarray(i,i+c));return btoa(s)}
 async function put(path,contentB64,msg){return gh("/contents/"+path,{method:"PUT",body:JSON.stringify({message:msg,content:contentB64,branch:BRANCH})})}
@@ -156,20 +190,28 @@ $("sas-go").onclick=async()=>{
   if(!TOKEN){$("sas-setup").style.display="block";return}
   const job={marque:$("sas-marque").value,marque_nom:$("sas-mnom").value.trim(),marque_site:$("sas-msite").value.trim(),effet:$("sas-effet").value,langue:$("sas-lang").value,voix_fr:$("sas-voixfr").value,voix_ar:$("sas-voixar").value,mode:$("sas-mode").value,musique:$("sas-music").value,rubrique:$("sas-rub").value,byline:$("sas-by").value,photos_article:false,commons:false,seulement_mes_photos:true};
   if(!files.length){$("sas-drop").scrollIntoView({block:"center"});$("sas-drop").style.borderColor="#ff6b6b";return alert("Ajoutez vos photos (5 conseillées).")}
-  if(mode=="url"){job.url=$("sas-url").value.trim();if(!job.url)return alert("Collez le lien de l’article.")}
+  if(mode=="url"&&/suno\.(com|ai)/i.test($("sas-url").value))return alert("Ceci est un lien Suno, pas un article.\n\nTéléchargez la chanson dans Suno, puis ajoutez le fichier dans « 🎤 Ma chanson ». Ici, mettez le lien de votre article ou laissez vide.");
+  if(song){job.chanson=true;job.paroles=$("sas-paroles").value.trim();job.chanson_duree=+$("sas-songdur").value;job.chanson_debut=secs($("sas-songstart").value);
+    const st=$("sas-songtitle").value.trim()||(mode=="text"?$("sas-title").value.trim():"");if(st)job.title=st;
+    if(mode=="url"){const u=$("sas-url").value.trim();if(u)job.url=u;else if(!st){$("sas-songtitle").focus();return alert("Écrivez le titre de la vidéo (ou collez le lien de l’article).")}}
+    else{job.text=$("sas-text").value.trim();if(!st){$("sas-songtitle").focus();return alert("Écrivez le titre de la vidéo.")}}
+    if(!job.paroles&&!confirm("Sans les paroles, les sous-titres seront devinés et peuvent contenir des fautes. Continuer ?"))return;}
+  else if(mode=="url"){job.url=$("sas-url").value.trim();if(!job.url)return alert("Collez le lien de l’article.")}
   else{job.text=$("sas-text").value.trim();job.title=$("sas-title").value.trim();if(!job.text)return alert("Collez le texte de l’article.")}
   const d=new Date(),p=n=>String(n).padStart(2,"0");const id=d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds());
   $("sas-go").disabled=true;$("sas-result").style.display="none";
   try{
     for(let i=0;i<files.length;i++){const f=files[i];step("Envoi de vos médias ("+(i+1)+"/"+files.length+")…",5+20*i/Math.max(files.length,1));
       const ext=(f.name.split(".").pop()||"jpg").toLowerCase();await put("jobs/"+id+"/media/"+p(i+1)+"."+ext,b64(await f.arrayBuffer()),"média "+id)}
+    if(song){step("Envoi de la chanson…",26);await put("jobs/"+id+"/audio/chanson."+song.name.split(".").pop().toLowerCase(),b64(await song.arrayBuffer()),"chanson "+id)}
+    const LONG=!!song;
     step("Lancement de la fabrication…",28);
     await put("jobs/"+id+"/job.json",btoa(unescape(encodeURIComponent(JSON.stringify(job,null,1)))),"Nouvelle vidéo "+id);
     const t0=Date.now();
-    const timer=setInterval(async()=>{const s=Math.round((Date.now()-t0)/1000);const pct=Math.min(95,30+s/3.2);
+    const timer=setInterval(async()=>{const s=Math.round((Date.now()-t0)/1000);const pct=Math.min(95,30+s/(LONG?12:3.2));
       step("Fabrication de la vidéo… "+Math.floor(s/60)+" min "+p(s%60)+" s",pct,'Photos, voix, musique et montage. <a href="https://github.com/'+OWNER+'/'+REPO+'/actions" target="_blank" style="color:#e6781e">Voir le détail</a>');
       try{const rel=await gh("/releases/tags/job-"+id);if(rel){clearInterval(timer);show(rel)}}catch(e){}
-      if(s>1500){clearInterval(timer);step("Trop long : vérifiez le détail sur GitHub.",100);$("sas-go").disabled=false}},10000);
+      if(s>(LONG?5000:1500)){clearInterval(timer);step("Trop long : vérifiez le détail sur GitHub.",100);$("sas-go").disabled=false}},10000);
   }catch(e){step("Erreur : "+e.message,100);$("sas-step").classList.add("err");$("sas-go").disabled=false}
 };
 let CUR={blob:null,name:"",url:""};

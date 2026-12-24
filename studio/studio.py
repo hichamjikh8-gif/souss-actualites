@@ -17,6 +17,17 @@ LOG = []
 def log(*a):
     s = " ".join(str(x) for x in a); print(s, flush=True); LOG.append(s)
 
+# Mode « Ma chanson » : jobs/<id>/audio/ contient la chanson ; elle remplace la voix, la musique et les bruitages.
+SONG = None
+if CFG.get("chanson"):
+    sys.path.insert(0, str(HERE))
+    import chanson
+    SONG = chanson.trouver(JOB)
+    if not SONG: raise SystemExit("Chanson introuvable dans le dossier audio/")
+    CFG["musique"] = "aucune"
+    if not CFG.get("url") and not (CFG.get("text") or "").strip(): CFG["text"] = "\n".join(chanson.lignes(CFG.get("paroles")))
+    if not CFG.get("url") and not CFG.get("title"): CFG["title"] = (CFG["text"].splitlines() or ["Notre chanson"])[0]
+
 # ------------------------------------------------------------------ 1. article
 def clean(t):
     t = html.unescape(re.sub(r"<[^>]+>", " ", t))
@@ -283,7 +294,10 @@ def say(txt):
     return say_piper(spoken(txt)) if AR else say_kokoro(txt)
 log("Voix:", VOICE)
 segs, audio, t, sr = [], [], 0.0, 24000
-for line in LINES:
+if SONG:
+    _deb, t = chanson.preparer(SONG, OUT / "voice.wav", float(CFG.get("chanson_debut") or 0), float(CFG.get("chanson_duree") or 0))
+    segs = chanson.segments(SONG, CFG.get("paroles"), _deb, t, log)
+for line in ([] if SONG else LINES):
     a, sr, words = say(line)
     dur = len(a) / sr
     if not words:  # minutage estimé à partir de la longueur des mots
@@ -293,7 +307,7 @@ for line in LINES:
     gap = np.zeros(int(sr * 0.30), dtype=a.dtype)
     segs.append({"text": line, "start": t, "end": t + dur, "words": [(t + o, t + o + d_, w) for o, d_, w in words]})
     t += dur + 0.30; audio += [a, gap]
-sf.write(OUT / "voice.wav", np.concatenate(audio), sr)
+if not SONG: sf.write(OUT / "voice.wav", np.concatenate(audio), sr)
 VOICE_DUR = t
 log("Voix:", round(VOICE_DUR, 1), "s,", len(segs), "phrases")
 
@@ -566,37 +580,44 @@ for sg in segs:
         if len(txt_) > 34 or (re.search(r"[.,;:!?؟،]$", wd[2]) and len(cur) >= 3):
             chunks.append(cur); cur = []
     if cur:
-        if chunks and len(cur) <= 1 and chunks[-1][-1][1] >= sg["start"]: chunks[-1] += cur
+        if chunks and not SONG and len(cur) <= 1 and chunks[-1][-1][1] >= sg["start"]: chunks[-1] += cur
         else: chunks.append(cur)
 SUB_MAXW = 900
+_F_SUB2 = {}
+def est_ar(w): return re.search(r"[\u0600-\u06FF]", w) is not None
+def fsub(w):
+    if not SONG or est_ar(w) == AR: return F_SUB
+    if AR not in _F_SUB2: _F_SUB2[AR] = font("Inter-Bold.otf", 60) if AR else arfont(60)
+    return _F_SUB2[AR]
+def rtl(words_): return AR if not SONG else sum(map(est_ar, words_)) * 2 > len(words_)
 def layout(words_):
     d_ = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
     sp = tlen(d_, " ", F_SUB) or 16
     lines_, cur_, cw_ = [], [], 0
     for i, w in enumerate(words_):
-        ww = tlen(d_, w, F_SUB)
+        ww = tlen(d_, w, fsub(w))
         if cur_ and cw_ + sp + ww > SUB_MAXW: lines_.append((cur_, cw_)); cur_, cw_ = [], 0
         cur_.append((i, w, ww)); cw_ += (sp if len(cur_) > 1 else 0) + ww
     if cur_: lines_.append((cur_, cw_))
     return lines_, sp
 def text_layer(words_, hi, pop=0):
     lay = Image.new("RGBA", (W, 360), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
-    lines_, sp = layout(words_)
-    lh = 92 if AR else 80; y0 = (360 - lh * len(lines_)) // 2
+    lines_, sp = layout(words_); RTL = rtl(words_)
+    lh = 92 if AR or RTL else 80; y0 = (360 - lh * len(lines_)) // 2
     bw = max(cw for _, cw in lines_) + 80
     d.rounded_rectangle(((W - bw) / 2, y0 - 24, (W + bw) / 2, y0 + lh * len(lines_) + 16), radius=24, fill=(0, 0, 0, 155))
     for li, (ln, cw) in enumerate(lines_):
         y = y0 + li * lh
-        cx = (W + cw) / 2 if AR else (W - cw) / 2
+        cx = (W + cw) / 2 if RTL else (W - cw) / 2
         for i, w, ww in ln:
-            x = cx - ww if AR else cx
+            x = cx - ww if RTL else cx
             if i == hi:
                 g_ = pop * 5  # « pop » : la case du mot prononcé gonfle puis se pose
                 d.rounded_rectangle((x - 12 - g_, y - 4 - g_, x + ww + 12 + g_, y + lh - 14 + g_), radius=14 + g_, fill=ACCENT + (255,))
             else:
-                T(d, (x + 2, y + 4), w, F_SUB, (0, 0, 0, 170))
-            T(d, (x, y), w, F_SUB, (255, 255, 255, 255))
-            cx = (cx - ww - sp) if AR else (cx + ww + sp)
+                T(d, (x + 2, y + 4), w, fsub(w), (0, 0, 0, 170))
+            T(d, (x, y), w, fsub(w), (255, 255, 255, 255))
+            cx = (cx - ww - sp) if RTL else (cx + ww + sp)
     return lay
 
 PH_W, PH_H, PH_Y = 1080, 640, 600
@@ -909,7 +930,7 @@ else:
     af += "[a]"
 XF = 0.7 if (HAB and HAB.do_trans) else 0.9
 has_sfx = False
-if HAB:
+if HAB and not SONG:
     try:
         _tr = [((i_ + 1) * per - XF / 2, HAB.kind(i_)) for i_ in range(len(seq) - 1) if Path(seq[i_ + 1]).suffix.lower() not in VIDEXT]
         has_sfx = HAB.sfx(str(OUT / "sfx.wav"), DUR, _tr)
@@ -917,9 +938,11 @@ if HAB:
         log("Effets sonores indisponibles:", e)
 if has_sfx:
     af = af[: -len("[a]")] + "[a0];[%d:a]aformat=channel_layouts=stereo:sample_rates=44100[sx];[a0][sx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]" % (3 if has_music else 2)
+# WordPress refuse les vidéos de plus de 16 Mo : une chanson est plus longue qu'un résumé, on serre donc un peu le débit.
+DEBIT = "2M" if not SONG else f"{int(min(2000, max(700, 14.5 * 8000 / DUR - 170)))}k"
 cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
        "-i", str(OUT / "voice.wav")] + (["-i", str(OUT / "music.wav")] if has_music else []) + (["-i", str(OUT / "sfx.wav")] if has_sfx else []) + [
-       "-filter_complex", af, "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-maxrate", "2M", "-bufsize", "4M",
+       "-filter_complex", af, "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-maxrate", DEBIT, "-bufsize", "4M",
        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", str(VIDEO)]
 ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 ci, cache = 0, {}
