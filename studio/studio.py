@@ -698,6 +698,9 @@ VIDEXT = (".mp4", ".mov", ".m4v", ".webm")
 order = list(MEDIA)
 slots = max(len(order), int((VOICE_DUR + 1) / float(CFG.get("sec_par_image", 6.5))))
 seq = order if ONLY_MINE else ([order[i % len(order)] for i in range(slots)] if len(order) < slots else order)
+if SONG:  # une chanson dure plusieurs minutes : les photos reviennent en boucle au lieu de rester figées
+    slots = max(len(order), round((VOICE_DUR + 1) / float(CFG.get("sec_par_image", 8))))
+    seq = [order[i % len(order)] for i in range(slots)]
 per = (INTRO + VOICE_DUR + 1.0) / len(seq)
 sources = {}
 def src(i):
