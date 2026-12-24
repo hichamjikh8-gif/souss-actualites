@@ -91,7 +91,7 @@ class Habillage:
             for fr, ar in VILLES:
                 if fr.lower() in full or ar in full:
                     ville = ar if AR else fr.upper(); break
-            ville = ville or ("المغرب" if AR else "MAROC")
+            ville = (c["CFG"].get("habillage") or {}).get("lieu") or ville or ("المغرب" if AR else "MAROC")
             try:
                 from zoneinfo import ZoneInfo
                 now = datetime.datetime.now(ZoneInfo("Africa/Casablanca"))

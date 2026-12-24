@@ -745,6 +745,7 @@ def title_hook():
             "في", "من", "على", "إلى", "عن", "و", "مع", "بين", "حين", "بعد", "قبل"}
     segs_ = [x.strip() for x in re.split(r"\s*(?:[:?!…«»\"“”—–]|\.\.|,|،|؟)\s*", TITLE) if x.strip()]
     seg = next((x for x in segs_ if len(x.split()) >= 2), TITLE)
+    if SONG and len(seg.split()) <= 7: return seg.strip(" .,")  # un titre de chanson coupé en plein milieu perd son sens
     ws = seg.split()[:5]
     while len(ws) > 2 and (ws[-1].lower().strip(".,") in stop or ws[-1].lower().endswith(("'", "’"))): ws.pop()
     return " ".join(ws).strip(" .,")
