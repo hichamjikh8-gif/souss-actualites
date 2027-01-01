@@ -37,12 +37,19 @@ def preparer(src, dest, debut=0.0, longueur=0.0):
                     "-af", ",".join(f), "-ar", "44100", "-ac", "2", str(dest)], check=True)
     return debut, dur
 
+def _audio16k(src):
+    """Son décodé par ffmpeg (mono 16 kHz) : on ne dépend plus de PyAV, dont une mise à jour a cassé faster-whisper."""
+    import numpy as np
+    r = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(src), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                       capture_output=True, check=True)
+    return np.frombuffer(r.stdout, dtype=np.float32).copy()
+
 def ecouter(src, log):
     """[(début, fin, mot)] sur la chanson entière, ou [] si Whisper n'est pas disponible."""
     try:
         from faster_whisper import WhisperModel
         m = WhisperModel("small", device="cpu", compute_type="int8")
-        segs, _ = m.transcribe(str(src), word_timestamps=True, multilingual=True, condition_on_previous_text=False, beam_size=5)
+        segs, _ = m.transcribe(_audio16k(src), word_timestamps=True, multilingual=True, condition_on_previous_text=False, beam_size=5)
         mots = [(w.start, w.end, w.word.strip()) for s in segs for w in (s.words or []) if norm(w.word)]
         log("Écoute de la chanson:", len(mots), "mots entendus")
         return mots
@@ -97,7 +104,14 @@ def minuter(lgs, entendus, total):
         for x, y in zip(cles, cles[1:]):
             if y - x > 1: 
                 a, b = temps[x][1], max(temps[y][0], temps[x][1])
-                for k, tt in zip(range(x + 1, y), _repartir(mots[x + 1:y], a, b)): temps[k] = tt
+                besoin = sum(len(w) + 1 for w in mots[x + 1:y]) * 0.11
+                if b - a > besoin + 2.0:  # passage instrumental : la fin de la ligne suit x, le reste attend la reprise du chant
+                    c = next((k for k in range(x + 1, y) if plats[k][0] != plats[x][0]), y)
+                    g, d = mots[x + 1:c], mots[c:y]
+                    lg = sum(len(w) + 1 for w in g) * 0.11; ld = sum(len(w) + 1 for w in d) * 0.11
+                    tts = _repartir(g, a, a + lg) + _repartir(d, b - ld, b)
+                else: tts = _repartir(mots[x + 1:y], a, b)
+                for k, tt in zip(range(x + 1, y), tts): temps[k] = tt
         PAR_CAR = 0.075  # débit de rap moyen : sert aux mots avant le premier et après le dernier repère
         t = temps[cles[0]][0]
         for k in range(cles[0] - 1, -1, -1):

@@ -53,7 +53,7 @@ class Habillage:
         self._on = on
         neutral = ctx["NEUTRAL"]
         self.do_badge = on("bandeau") and not neutral
-        self.do_lower = on("synthe") and not neutral
+        self.do_lower = False  # demande de Hicham (01/01/2027) : ni pays/ville ni date au début des vidéos
         self.do_ticker = on("defilant") and not neutral
         self.do_trans = on("transitions")
         self.do_look = on("grain")
