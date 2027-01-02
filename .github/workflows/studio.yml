@@ -73,6 +73,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           D="${{ steps.job.outputs.dir }}/out"; ID="${{ steps.job.outputs.id }}"
+          gh release delete "job-$ID" --yes --cleanup-tag 2>/dev/null || true
           if ls $D/*.mp4 >/dev/null 2>&1; then
             python3 - "$D" "$ID" <<'PY'
           import base64, glob, os, sys, requests
