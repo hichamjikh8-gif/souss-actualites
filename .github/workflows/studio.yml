@@ -65,6 +65,7 @@ jobs:
         if: steps.job.outputs.dir != ''
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
         run: python studio/studio.py "${{ steps.job.outputs.dir }}"
       - name: Publier le résultat
         if: always() && steps.job.outputs.dir != ''
