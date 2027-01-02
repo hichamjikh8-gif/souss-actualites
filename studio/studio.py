@@ -25,7 +25,10 @@ if CFG.get("chanson"):
     if not SONG: raise SystemExit("Chanson introuvable dans le dossier audio/")
     CFG["musique"] = "aucune"
     if not CFG.get("url") and not (CFG.get("text") or "").strip(): CFG["text"] = "\n".join(chanson.lignes(CFG.get("paroles")))
-    if not CFG.get("url") and not CFG.get("title"): CFG["title"] = (CFG["text"].splitlines() or ["Notre chanson"])[0]
+    if not CFG.get("url") and not CFG.get("title"):
+        _premiere = next((l for l in CFG["text"].splitlines() if l.strip()), "")
+        # sans titre ni paroles : le nom du fichier de la chanson (ex: "mon-titre.mp3" -> "Mon titre")
+        CFG["title"] = _premiere or (re.sub(r"[_\-]+", " ", SONG.stem).strip().capitalize() or "Notre chanson")
     # Pour une chanson, les images viennent des clips automatiques (Pexels) + des médias personnels, jamais des
     # anciennes sources « article » (photos de l'article / Wikimedia Commons), pensées pour un texte d'actualité.
     CFG["photos_article"] = False; CFG["commons"] = False
@@ -298,6 +301,7 @@ def say(txt):
             NEURAL_OK = False; log("Voix neuronale indisponible, repli:", e)
     return say_piper(spoken(txt)) if AR else say_kokoro(txt)
 log("Voix:", VOICE)
+OUTRO = 4.0  # défini ici (avant, pas seulement en section 6) : sert à prolonger l'audio de la chanson jusqu'au générique
 segs, audio, t, sr = [], [], 0.0, 24000
 if SONG:
     _chdeb, _chdur = float(CFG.get("chanson_debut") or 0), float(CFG.get("chanson_duree") or 0)
@@ -307,7 +311,8 @@ if SONG:
             log("Extrait centré sur le passage le plus énergique (refrain) :", round(_chdeb, 1), "s")
         except Exception as e:
             log("Repérage du refrain impossible, extrait depuis le début :", e)
-    _deb, t = chanson.preparer(SONG, OUT / "voice.wav", _chdeb, _chdur)
+    # la cola prolonge le fichier audio jusqu'au générique de fin : la musique ne s'arrête jamais en silence
+    _deb, t = chanson.preparer(SONG, OUT / "voice.wav", _chdeb, _chdur, cola=OUTRO)
     segs = chanson.segments(SONG, CFG.get("paroles"), _deb, t, log)
 for line in ([] if SONG else LINES):
     a, sr, words = say(line)
@@ -498,35 +503,53 @@ if len(MEDIA) < need and CFG.get("commons", True):
             p = dl(url, f"commons_{got}.jpg")
             if p: MEDIA.append(p); CREDITS.append(cr); got += 1
     log("Photos Commons:", got)
-# d) chanson : clips vidéo réels (Pexels) choisis selon le thème, mélangés avec les médias personnels aux moments clés
+# d) chanson : rythme calé sur la musique, clips Pexels synchronisés aux paroles chantées, photos perso prioritaires
 AUTOCLIP_USED = False
+SLOTS = None
 if SONG:
     USER_MEDIA = list(MEDIA)  # uniquement ce que Hicham a lui-même déposé (a/b/c ci-dessus sont coupées pour une chanson)
+    try:
+        SLOTS = chanson.plan_rythme(VOICE_DUR + 1.0, str(OUT / "voice.wav"))
+        _durs_log = [b - a for a, b in SLOTS]
+        log("Rythme (calé sur la musique) :", len(SLOTS), "plans, de", round(min(_durs_log), 1), "à", round(max(_durs_log), 1), "s")
+    except Exception as e:
+        log("Calage rythmique indisponible, plans à durée fixe :", e); SLOTS = None
+    if not SLOTS:
+        _n_secours = max(4, round((VOICE_DUR + 1.0) / 2.5))
+        SLOTS = [((VOICE_DUR + 1.0) * i / _n_secours, (VOICE_DUR + 1.0) * (i + 1) / _n_secours) for i in range(_n_secours)]
     AUTO_CLIPS = []
     try:
         import pexels
-        AUTO_CLIPS = pexels.clips_para_cancion(OUT, TITLE, CFG.get("paroles") or "", " ".join(PARAS), VOICE_DUR, AR, log)
+        MOTS_CHANTES = [(w[2], w[0], w[1]) for sg in segs for w in sg["words"]]
+        AUTO_CLIPS = pexels.clips_para_cancion(OUT, SLOTS, MOTS_CHANTES, TITLE, CFG.get("paroles") or "", " ".join(PARAS), log)
     except Exception as e:
         log("Clips automatiques indisponibles :", e)
     if not AUTO_CLIPS and not USER_MEDIA:
         raise SystemExit("Aucun clip trouvé pour cette chanson : ajoutez vos photos/vidéos ou réessayez.")
     MEDIA, CREDITS = [], []
+    n = len(SLOTS)
     if AUTO_CLIPS and USER_MEDIA:
-        # un média personnel environ une fois sur trois, le reste vient des clips automatiques, dans l'ordre du scénario
-        ui = ai = 0
-        for i in range(len(AUTO_CLIPS) + len(USER_MEDIA)):
-            if i % 3 == 0 and ui < len(USER_MEDIA) * 3:
-                MEDIA.append(USER_MEDIA[ui % len(USER_MEDIA)]); CREDITS.append(""); ui += 1
+        # vos photos/vidéos sortent d'abord (les tout premiers plans), puis reviennent à intervalles réguliers
+        # ("moments clés") ; le reste des plans vient des clips Pexels, qui ne font que compléter.
+        nu = len(USER_MEDIA)
+        pas = max(3, round(n / max(nu * 2, 1)))
+        ai = 0
+        for i in range(n):
+            if i < nu or (i % pas == 0):
+                MEDIA.append(USER_MEDIA[i % nu]); CREDITS.append("")
             elif ai < len(AUTO_CLIPS):
                 p, cr, _perso = AUTO_CLIPS[ai]; MEDIA.append(p); CREDITS.append(cr); ai += 1
-            elif USER_MEDIA:
-                MEDIA.append(USER_MEDIA[ui % len(USER_MEDIA)]); CREDITS.append(""); ui += 1
+            else:
+                MEDIA.append(USER_MEDIA[i % nu]); CREDITS.append("")
         AUTOCLIP_USED = True
     elif AUTO_CLIPS:
         for p, cr, _perso in AUTO_CLIPS: MEDIA.append(p); CREDITS.append(cr)
         AUTOCLIP_USED = True
     else:
         MEDIA, CREDITS = USER_MEDIA, []
+        SLOTS = None  # juste vos photos, sans clips : on repasse à la cadence classique (pas de calage au tempo)
+    if SLOTS is not None and len(MEDIA) != len(SLOTS):  # sécurité : jamais de décalage entre plans et minutage
+        SLOTS = SLOTS[: len(MEDIA)] if len(MEDIA) < len(SLOTS) else SLOTS + [SLOTS[-1]] * (len(MEDIA) - len(SLOTS))
     log("Chanson : médias personnels =", len(USER_MEDIA), "| clips automatiques =", len(AUTO_CLIPS))
 if not MEDIA:
     raise SystemExit("Aucune image trouvée: ajoutez des photos.")
@@ -607,7 +630,6 @@ if AR:
     F_SMALL = arfont(26)
 log("Moteur texte RAQM:", RAQM)
 TITLE_SHOW = TITLE.replace("ᵉ", "e")
-OUTRO = 4.0
 INTRO = float(CFG.get("intro", 0.0))  # plus de carte logo au début (demande de Hicham, 26/11/2026)
 DUR = INTRO + VOICE_DUR + OUTRO
 NF = int(DUR * FPS)
@@ -738,19 +760,20 @@ class Clip:
 
 VIDEXT = (".mp4", ".mov", ".m4v", ".webm")
 order = list(MEDIA)
-slots = max(len(order), int((VOICE_DUR + 1) / float(CFG.get("sec_par_image", 6.5))))
-seq = order if ONLY_MINE else ([order[i % len(order)] for i in range(slots)] if len(order) < slots else order)
-if SONG:  # une chanson dure plusieurs minutes : les photos reviennent en boucle au lieu de rester figées
-    slots = max(len(order), round((VOICE_DUR + 1) / float(CFG.get("sec_par_image", 8))))
-    seq = [order[i % len(order)] for i in range(slots)]
+if SONG and SLOTS and len(SLOTS) == len(order):
+    # déjà exactement un média par plan, dans l'ordre, calé sur le rythme et synchronisé aux paroles : ne pas rebattre.
+    seq = order
+else:
+    slots_n = max(len(order), int((VOICE_DUR + 1) / float(CFG.get("sec_par_image", 6.5))))
+    seq = order if ONLY_MINE else ([order[i % len(order)] for i in range(slots_n)] if len(order) < slots_n else order)
+    if SONG:  # chanson sans rythme calé (photos perso seules, pas de clips) : les photos reviennent en boucle
+        slots_n = max(len(order), round((VOICE_DUR + 1) / float(CFG.get("sec_par_image", 8))))
+        seq = [order[i % len(order)] for i in range(slots_n)]
 per = (INTRO + VOICE_DUR + 1.0) / len(seq)
-# Cadence des plans : fixe pour un article ; calée sur l'énergie de la chanson (plans courts au refrain, longs au couplet).
-if SONG:
-    try:
-        DURS = chanson.repartir_rythme(len(seq), INTRO + VOICE_DUR + 1.0, SONG)
-        log("Rythme des plans (chanson) : min", round(min(DURS), 1), "s, max", round(max(DURS), 1), "s")
-    except Exception as e:
-        log("Analyse du rythme indisponible, plans à durée fixe :", e); DURS = [per] * len(seq)
+# Cadence des plans : fixe pour un article ; calée sur la musique pour une chanson (plans courts au refrain, longs au couplet).
+if SONG and SLOTS and len(SLOTS) == len(seq):
+    DURS = [b - a for a, b in SLOTS]
+    log("Rythme des plans (chanson) :", len(DURS), "plans, de", round(min(DURS), 1), "à", round(max(DURS), 1), "s")
 else:
     DURS = [per] * len(seq)
 BOUNDS = [0.0]
