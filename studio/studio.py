@@ -879,7 +879,7 @@ while _i < len(_allw):
     w0 = _allw[_i]
     if re.search(r"\d", w0[2]):
         j = _i; num = []
-        while j < len(_allw) and re.fullmatch(r"[\d.,   %ᵉe]+|\d+(er|e|ème)?", _allw[j][2].strip(".,;:")):
+        while j < len(_allw) and re.fullmatch(r"[\d.,   %ᵉe]+|\d+(er|e|ème)?", _allw[j][2].strip(".,;:")):
             num.append(_allw[j][2].strip(",;:")); j += 1
         unit = []
         while j < len(_allw) and len(unit) < 2 and not re.search(r"\d", _allw[j][2]):
