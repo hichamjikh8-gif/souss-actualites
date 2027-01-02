@@ -22,31 +22,21 @@ MAROC_FR = ["Agadir beach sunrise morocco", "Atlas mountains berber village", "m
             "Essaouira fishing boats port"]
 
 # ------------------------------------------------------------------ guion gratuit (sans IA payante)
-# Lieux précis (marocains ou non) cités dans le titre/paroles -> requête Pexels en anglais. Vérifié en premier,
-# avant le dictionnaire de thèmes, pour que « Agadir » batte « mer » si les deux sont présents.
-LIEUX = {
-    "agadir": "Agadir beach sunrise morocco", "أكادير": "Agadir beach sunrise morocco",
-    "souss": "Souss valley morocco landscape", "سوس": "Souss valley morocco landscape",
-    "taghazout": "Taghazout surf morocco beach", "تغازوت": "Taghazout surf morocco beach",
-    "essaouira": "Essaouira fishing boats port", "الصويرة": "Essaouira fishing boats port",
-    "marrakech": "Marrakech street palm trees", "مراكش": "Marrakech street palm trees",
-    "casablanca": "Casablanca city morocco skyline", "الدار البيضاء": "Casablanca city morocco skyline",
-    "rabat": "Rabat morocco kasbah ocean", "الرباط": "Rabat morocco kasbah ocean",
-    "fès": "Fez medina morocco alleys", "fes": "Fez medina morocco alleys", "فاس": "Fez medina morocco alleys",
-    "tanger": "Tangier morocco coastline", "طنجة": "Tangier morocco coastline",
-    "atlas": "Atlas mountains berber village", "الأطلس": "Atlas mountains berber village",
-    "sahara": "sahara desert dunes morocco", "الصحراء": "sahara desert dunes morocco",
-    "tiznit": "Tiznit morocco old walls", "تيزنيت": "Tiznit morocco old walls",
-    "taroudant": "Taroudant morocco city walls", "تارودانت": "Taroudant morocco city walls",
-    "inezgane": "morocco souk market busy", "إنزكان": "morocco souk market busy",
-    "ouarzazate": "Ouarzazate morocco kasbah desert", "ورزازات": "Ouarzazate morocco kasbah desert",
-    "dakhla": "Dakhla lagoon morocco beach", "الداخلة": "Dakhla lagoon morocco beach",
-    "paris": "Paris city eiffel tower", "مدريد": "Madrid city spain street", "madrid": "Madrid city spain street",
-    "barcelone": "Barcelona city spain street", "barcelona": "Barcelona city spain street",
-}
+# Règle de rédaction : si la chanson nomme une ville précise, on ne montre JAMAIS un autre lieu réel reconnaissable
+# à sa place (risque de faire croire qu'un endroit est une ville qu'il n'est pas). On préfère des plans neutres et
+# universels (mer, ciel, mains, ambiance) qui collent à l'émotion sans prétendre montrer le lieu cité.
+LIEUX_NEUTRES = ["calm ocean waves golden light", "clear blue sky clouds drifting", "hands touching warm sand beach",
+                 "peaceful horizon sea view sunset", "warm candlelight lantern closeup", "golden hour light silhouette"]
+LIEUX = {k: None for k in (
+    "agadir", "أكادير", "souss", "سوس", "taghazout", "تغازوت", "essaouira", "الصويرة",
+    "marrakech", "مراكش", "casablanca", "الدار البيضاء", "rabat", "الرباط",
+    "fès", "fes", "فاس", "tanger", "طنجة", "atlas", "الأطلس", "sahara", "الصحراء",
+    "tiznit", "تيزنيت", "taroudant", "تارودانت", "inezgane", "إنزكان",
+    "ouarzazate", "ورزازات", "dakhla", "الداخلة", "paris", "مدريد", "madrid", "barcelone", "barcelona",
+)}
 
-# Mots-clés de paroles (français / arabe / espagnol) -> requête Pexels en anglais. Comparaison mot entier
-# (jamais un morceau d'un autre mot) : marche pour les trois langues, y compris les dérivés (aimer/aimée, حب/أحب...).
+# Mots-clés de paroles (français / arabe / espagnol) -> requête Pexels en anglais. Recherche par simple inclusion
+# (pas de limite de mot) : marche pour les trois langues, y compris les dérivés (aimer/aimée, حب/أحب...).
 KEYWORDS = [
     (("amour", "aimer", "aimée", "aime", "حب", "أحب", "حبيب", "amor", "querer"), "romantic golden sunset silhouette couple"),
     (("coeur", "cœur", "قلب", "corazon", "corazón"), "heart hands golden light closeup"),
@@ -128,12 +118,13 @@ def _guion_gratuit(titre, paroles, article, n, log):
     texte = " ".join([titre or "", paroles or "", article or ""])
     tokens = _tokeniser(texte)
     trouves = []
-    # 1) lieux précis, dans l'ordre d'apparition dans le texte (mot entier, jamais un morceau d'un autre mot)
+    # 1) lieux précis, dans l'ordre d'apparition dans le texte (mot entier, jamais un morceau d'un autre mot) :
+    # jamais montrés tels quels (risque de montrer un autre lieu réel à la place) -> plan neutre à la place.
     positions = []
-    for mot, req in LIEUX.items():
+    for mot in LIEUX:
         cle = mot if AR_RE.search(mot) else _norm_txt(mot)
         pos = next((p for cands, p in tokens if cle in cands), None)
-        if pos is not None: positions.append((pos, req))
+        if pos is not None: positions.append((pos, _neutre_pour(mot)))
     # 2) thèmes de paroles, dans l'ordre d'apparition
     for mots, req in KEYWORDS:
         for mot in mots:
@@ -155,6 +146,55 @@ def _guion_gratuit(titre, paroles, article, n, log):
         base = trouves[i % len(trouves)]
         v = variantes[(i // len(trouves)) % len(variantes)] if len(trouves) < n else ""
         scenes.append({"requete": (base + v).strip(), "perso": False})
+    return scenes
+
+def _neutre_pour(mot):
+    """Plan neutre (mer/ciel/mains/ambiance) choisi pour ce mot : jamais le même lieu deux fois de suite n'est visé,
+    mais toujours déterministe (le même mot donne toujours le même plan, pour rester cohérent dans la chanson)."""
+    i = sum(ord(c) for c in mot) % len(LIEUX_NEUTRES)
+    return LIEUX_NEUTRES[i]
+
+def _tema_de(mot):
+    """-> requête Pexels si ce mot (déjà chanté) correspond à un lieu ou un thème du dictionnaire, sinon None."""
+    cands = _candidats(mot)
+    for m in LIEUX:
+        if (m if AR_RE.search(m) else _norm_txt(m)) in cands: return _neutre_pour(m)
+    for mots, r in KEYWORDS:
+        for m in mots:
+            if (m if AR_RE.search(m) else _norm_txt(m)) in cands: return r
+    return None
+
+def guion_sincronise(slots, mots_chantes, titre, paroles, article, log):
+    """slots: [(début, fin), ...] (plans déjà calés sur le rythme). mots_chantes: [(mot, début, fin), ...] dans
+    l'ordre du chant. -> un thème par plan, celui qui est justement chanté à ce moment-là (« thé » -> le plan du
+    thé pendant qu'on l'entend) ; entre deux thèmes repérés, on tourne parmi ceux déjà vus, jamais deux fois de
+    suite, pour varier les plans sans jamais montrer un mot sans rapport avec ce qui se chante."""
+    evenements = []
+    for mot, debut, _fin in mots_chantes:
+        req = _tema_de(mot)
+        if req: evenements.append((debut, req))
+    evenements.sort(key=lambda x: x[0])
+    themes_ordre = []
+    for _, r in evenements:
+        if r not in themes_ordre: themes_ordre.append(r)
+    if not themes_ordre:
+        texte = " ".join([titre or "", paroles or "", article or ""])
+        themes_ordre = list(MAROC_FR if _maroc(texte) else NEUTRES_FR)
+        log("Aucun thème chanté repéré : paysages neutres/marocains en repli.")
+    variantes = ["", " close up", " wide shot", " slow motion", " aerial view", " different angle", " from above"]
+    scenes, dernier, vi = [], None, 0
+    for (s0, s1) in slots:
+        ici = [r for (t, r) in evenements if s0 - 0.35 <= t < s1 + 0.15]
+        if ici:
+            base = ici[0]
+        else:
+            base = themes_ordre[vi % len(themes_ordre)]; vi += 1
+        req = base
+        if req == dernier:
+            req = base + variantes[vi % len(variantes)]; vi += 1
+        scenes.append({"requete": req.strip(), "perso": False})
+        dernier = base
+    log("Guion synchronisé sur les paroles :", len(scenes), "plans —", [s["requete"] for s in scenes[:6]])
     return scenes
 
 def _slug(s):
@@ -243,14 +283,16 @@ def _descargar(url, dest, minimo_s):
     except Exception:
         return False
 
-def clips_para_cancion(out_dir, titre, paroles, article, duree, ar, log):
-    """-> [(Path, credit, perso_ici)] dans l'ordre du clip : vrais clips Pexels téléchargés et prêts à monter."""
+def clips_para_cancion(out_dir, slots, mots_chantes, titre, paroles, article, log):
+    """slots: [(début, fin), ...] déjà calés sur le rythme de la chanson. mots_chantes: [(mot, début, fin), ...].
+    -> [(Path, credit, perso_ici)], un par plan, dans l'ordre : vrais clips Pexels, choisis pour coller au mot
+    chanté à ce moment précis, téléchargés et prêts à monter."""
     if not PEXELS_KEY:
         log("PEXELS_API_KEY absente : pas de clips automatiques pour cette chanson.")
         return []
-    scenes = guion(titre, paroles, article, duree, ar, log)
+    scenes = guion_sincronise(slots, mots_chantes, titre, paroles, article, log)
     vdir = Path(out_dir) / "clips"; vdir.mkdir(exist_ok=True)
-    usados, resultado = set(), []
+    usados, resultado, dernier_bon, trouves = set(), [], None, 0
     for i, sc in enumerate(scenes):
         q = sc["requete"]
         vids = _buscar(q) or _buscar("morocco landscape nature" if _maroc(q) else "calm landscape nature ambiance")
@@ -262,16 +304,20 @@ def clips_para_cancion(out_dir, titre, paroles, article, duree, ar, log):
         if not elegido and vids:
             f = _mejor_archivo(vids[0])
             if f: elegido = (vids[0], f)
-        if not elegido:
-            log("Pexels : rien trouvé pour «", q, "»"); continue
-        v, f = elegido
-        dest = vdir / f"{i:02d}_{_slug(q)}.mp4"
-        minimo = min(6.0, max(2.0, duree / max(len(scenes), 1) * 0.6))
-        if _descargar(f["link"], dest, minimo):
-            usados.add(v.get("id"))
-            autor = (v.get("user") or {}).get("name") or "Pexels"
-            resultado.append((dest, "Pexels — " + autor, bool(sc.get("perso"))))
-        else:
-            log("Pexels : téléchargement refusé pour «", q, "»")
-    log("Clips Pexels obtenus :", len(resultado), "/", len(scenes))
+        ok = False
+        if elegido:
+            v, f = elegido
+            dest = vdir / f"{i:02d}_{_slug(q)}.mp4"
+            dur_plan = (slots[i][1] - slots[i][0]) if i < len(slots) else 2.0
+            minimo = max(1.3, min(dur_plan, 6.0) * 0.7)
+            if _descargar(f["link"], dest, minimo):
+                usados.add(v.get("id"))
+                autor = (v.get("user") or {}).get("name") or "Pexels"
+                dernier_bon = (dest, "Pexels — " + autor, bool(sc.get("perso")))
+                ok = True; trouves += 1
+        if not ok:
+            log("Pexels : rien trouvé pour «", q, "» — on réutilise le plan précédent pour ne pas décaler le rythme")
+        # on garde toujours un plan par fenêtre de rythme (même répété) : jamais de trou qui décale le calage au tempo
+        if dernier_bon: resultado.append(dernier_bon)
+    log("Clips Pexels obtenus :", trouves, "/", len(scenes))
     return resultado
