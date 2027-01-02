@@ -25,17 +25,20 @@ def duree(path):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
     return float(r.stdout.strip())
 
-def preparer(src, dest, debut=0.0, longueur=0.0):
-    """Copie l'extrait voulu en WAV stéréo ; petit fondu quand on coupe dans la chanson."""
+def preparer(src, dest, debut=0.0, longueur=0.0, cola=0.0):
+    """Copie l'extrait voulu en WAV stéréo, prolongé de `cola` s dans la chanson (générique de fin : la musique
+    continue et descend en douceur au lieu de laisser des secondes muettes). Renvoie (début, durée des paroles
+    SANS la cola : c'est cette durée-là qui sert au minutage des sous-titres et du rythme)."""
     total = duree(src)
     debut = debut if 0 <= debut < total - 3 else 0.0
-    dur = min(longueur, total - debut) if longueur else total - debut
+    base = min(longueur, total - debut) if longueur else total - debut
+    dur = min(base + max(cola, 0.0), total - debut)
     f = ["loudnorm=I=-14:TP=-1.5"]
     if debut > 0: f.append("afade=t=in:d=0.25")
-    if debut + dur < total - 0.5: f.append(f"afade=t=out:st={max(dur - 1.8, 0):.2f}:d=1.8")
+    if debut + dur < total - 0.5: f.append(f"afade=t=out:st={max(dur - 2.2, 0):.2f}:d=2.2")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{debut:.3f}", "-i", str(src), "-t", f"{dur:.3f}", "-map", "0:a:0",
                     "-af", ",".join(f), "-ar", "44100", "-ac", "2", str(dest)], check=True)
-    return debut, dur
+    return debut, base
 
 def _audio16k(src):
     """Son décodé par ffmpeg (mono 16 kHz) : on ne dépend plus de PyAV, dont une mise à jour a cassé faster-whisper."""
@@ -178,6 +181,71 @@ def estribillo_debut(src, longueur, hop=0.5):
         best = int(np.argmax(sums))
     debut = best * h
     return max(0.0, min(debut, max(0.0, total - longueur)))
+
+def golpes(src, hop=0.05, sensibilite=0.5):
+    """Temps forts (attaques sonores), en secondes : sert à caler une coupe pile sur un battement de la musique."""
+    import numpy as np
+    rms, h = energie(src, hop=hop)
+    flux = np.diff(rms, prepend=rms[0])
+    flux = np.clip(flux, 0, None)
+    if flux.max() > 1e-9: flux = flux / flux.max()
+    seuil = max(0.08, float(np.mean(flux) + sensibilite * np.std(flux)))
+    min_ecart = max(1, int(0.15 / h))  # pas deux temps forts à moins de 150 ms (tempo très rapide inclus)
+    pics, last = [], -min_ecart
+    for i in range(1, len(flux) - 1):
+        if flux[i] >= seuil and flux[i] >= flux[i - 1] and flux[i] >= flux[i + 1] and i - last >= min_ecart:
+            pics.append(i * h); last = i
+    return pics
+
+def plan_rythme(total, src, plancher=1.5, plafond=4.0, contraste=0.75):
+    """[(début, fin), ...] qui couvrent `total` s (durée de `src`, l'extrait déjà préparé) : plans de `plancher` à
+    `plafond` s, plus courts sur les passages énergiques (refrain), chaque coupure calée sur le temps fort le plus
+    proche de la musique."""
+    import numpy as np
+    moy_cible = (plancher + plafond) / 2.2
+    n0 = max(4, round(total / moy_cible))
+    try:
+        rms, hop = energie(src)
+        if len(rms) < 4: raise ValueError("extrait trop court pour une analyse de rythme")
+        cs = np.concatenate(([0.0], np.cumsum(rms)))
+        bornes_idx = np.linspace(0, len(rms), n0 + 1)
+        cs_idx = np.arange(len(cs))
+        niveaux = np.array([
+            (np.interp(bornes_idx[i + 1], cs_idx, cs) - np.interp(bornes_idx[i], cs_idx, cs)) / max(bornes_idx[i + 1] - bornes_idx[i], 1e-6)
+            for i in range(n0)
+        ])
+    except Exception:
+        niveaux = np.full(n0, 0.5)
+    poids = 1.0 / (0.35 + niveaux); poids = poids / poids.mean()
+    moy = total / n0
+    durs = np.clip(moy * (1 + contraste * (poids - 1)), plancher, plafond)
+    for _ in range(8):
+        ecart = total - durs.sum()
+        if abs(ecart) < 0.01: break
+        libres = (durs > plancher + 0.01) if ecart < 0 else (durs < plafond - 0.01)
+        if not libres.any(): break
+        durs[libres] += ecart * (durs[libres] / durs[libres].sum())
+        durs = np.clip(durs, plancher, plafond)
+    bounds = [0.0]
+    for d in durs: bounds.append(bounds[-1] + float(d))
+    try:
+        pics = np.array(golpes(src))
+    except Exception:
+        pics = np.array([])
+    if len(pics):
+        fenetre = min(0.6, (plafond - plancher) / 2)
+        for i in range(1, len(bounds) - 1):
+            candidats = pics[(pics >= bounds[i] - fenetre) & (pics <= bounds[i] + fenetre)]
+            if len(candidats):
+                cible = float(candidats[np.argmin(np.abs(candidats - bounds[i]))])
+                if cible - bounds[i - 1] >= plancher * 0.8 and bounds[i + 1] - cible >= plancher * 0.8:
+                    bounds[i] = cible
+    for i in range(1, len(bounds)):  # toujours strictement croissant après calage
+        if bounds[i] <= bounds[i - 1]: bounds[i] = bounds[i - 1] + 0.05
+    if bounds[-1] != total and bounds[-1] > 0:  # on force la somme exacte (réajustement proportionnel imperceptible)
+        echelle = total / bounds[-1]
+        bounds = [b * echelle for b in bounds]
+    return [(bounds[i], bounds[i + 1]) for i in range(len(bounds) - 1)]
 
 def repartir_rythme(n, total, src, contraste=0.65, plancher=1.0):
     """Durées (s) de `n` plans qui couvrent `total` s : plus courtes sur les passages énergiques, plus longues sur les calmes.
