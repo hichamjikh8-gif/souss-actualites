@@ -189,8 +189,14 @@ def repartir_rythme(n, total, src, contraste=0.65, plancher=1.0):
     try:
         rms, hop = energie(src)
         if len(rms) < 4: raise ValueError("chanson trop courte pour une analyse de rythme")
-        idx = np.linspace(0, len(rms) - 1, n)
-        niveaux = np.interp(idx, np.arange(len(rms)), rms)
+        # énergie moyenne sur chaque tranche de durée égale (pas un seul point : plus fiable sur une voix/chant)
+        cs = np.concatenate(([0.0], np.cumsum(rms)))
+        bornes = np.linspace(0, len(rms), n + 1)  # positions fractionnaires dans le tableau d'énergie (indices, pas secondes)
+        cs_idx = np.arange(len(cs))
+        niveaux = np.array([
+            (np.interp(bornes[i + 1], cs_idx, cs) - np.interp(bornes[i], cs_idx, cs)) / max(bornes[i + 1] - bornes[i], 1e-6)
+            for i in range(n)
+        ])
     except Exception:
         niveaux = np.full(n, 0.5)
     poids = 1.0 / (0.35 + niveaux)  # calme (niveau bas) -> poids fort -> plan plus long ; énergique -> plan plus court
