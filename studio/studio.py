@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Souss Actualités — Studio vidéo.
 Article (lien ou texte) + médias facultatifs -> vidéo verticale 1080x1920 avec voix, musique, sous-titres.
 Usage: python3 studio.py <dossier_job>   (contient job.json et éventuellement media/)
@@ -27,12 +26,18 @@ if CFG.get("chanson"):
     CFG["musique"] = "aucune"
     if not CFG.get("url") and not (CFG.get("text") or "").strip(): CFG["text"] = "\n".join(chanson.lignes(CFG.get("paroles")))
     if not CFG.get("url") and not CFG.get("title"): CFG["title"] = (CFG["text"].splitlines() or ["Notre chanson"])[0]
+    # Pour une chanson, les images viennent des clips automatiques (Pexels) + des médias personnels, jamais des
+    # anciennes sources « article » (photos de l'article / Wikimedia Commons), pensées pour un texte d'actualité.
+    CFG["photos_article"] = False; CFG["commons"] = False
+    # Habillage « chaîne d'info » (bandeau, bandeau défilant) hors sujet pour un clip musical, sauf demande explicite.
+    _hab = dict(CFG.get("habillage") or {}); _hab.setdefault("bandeau", False); _hab.setdefault("defilant", False)
+    CFG["habillage"] = _hab
 
 # ------------------------------------------------------------------ 1. article
 def clean(t):
     t = html.unescape(re.sub(r"<[^>]+>", " ", t))
     t = re.sub(r"\s+([,.])", r"\1", t)
-    t = re.sub(r"[ \t ]+", " ", t)
+    t = re.sub(r"[ \t ]+", " ", t)
     return t
 
 def from_url(url):
@@ -107,7 +112,7 @@ if _letters and sum(c.isupper() for c in _letters) / len(_letters) > 0.7:
     for w in PROPER:
         TITLE = re.sub(r"\b" + w.lower() + r"\b", w, TITLE)
 _sample = TITLE + " " + " ".join(PARAS[:5])
-_ar = len(re.findall(r"[\u0600-\u06FF]", _sample)); _lat = len(re.findall(r"[A-Za-zÀ-ÿ]", _sample))
+_ar = len(re.findall(r"[؀-ۿ]", _sample)); _lat = len(re.findall(r"[A-Za-zÀ-ÿ]", _sample))
 LANG = CFG.get("langue", "auto")
 DARIJA = LANG == "ary"  # arabe marocain : même habillage que l'arabe, mais texte réécrit en darija par Claude
 if DARIJA: LANG = "ar"
@@ -124,13 +129,13 @@ if (not CFG.get("rubrique") or CFG.get("rubrique", "").strip().lower() in ("actu
 CAT_FR = (WP_CATS[0] if WP_CATS else (CFG.get("rubrique") or "")).strip()
 if AR:
     rub = (CFG.get("rubrique") or "").strip()
-    CFG["rubrique"] = CAT_AR.get(rub.lower().replace("’", "'"), rub if re.search(r"[\u0600-\u06FF]", rub) else "أخبار")
+    CFG["rubrique"] = CAT_AR.get(rub.lower().replace("’", "'"), rub if re.search(r"[؀-ۿ]", rub) else "أخبار")
 log("Rubrique:", CFG.get("rubrique"), "| catégories WP:", WP_CATS)
 log("Titre:", TITLE, "| paragraphes:", len(PARAS), "| images article:", len(ARTICLE_IMGS))
 
 # ------------------------------------------------------------------ 2. script
 def sentences(text):
-    if re.search(r"[\u0600-\u06FF]", text):
+    if re.search(r"[؀-ۿ]", text):
         s = re.split(r"(?<=[.!?…؟])\s+", text)
         return [x.strip() for x in s if len(x.strip()) > 1]
     s = re.split(r"(?<=[.!?…»])\s+(?=[A-ZÀ-ÖØ-Ý«\"0-9])", text)
@@ -204,7 +209,7 @@ else:
                 if len(s.split()) < 4 and i > 0: continue
                 LINES.append(s); words += len(s.split())
         log("Résumé extractif:", words, "mots")
-LINES = [TITLE + ("" if AR else ".")] + [l for l in LINES if l.strip() and l.strip().rstrip(".…") != TITLE and not (mode != "complet" and re.search(r"[\u1E00-\u1EFF\u2D30-\u2D7F]" if AR else r"[\u1E00-\u1EFF\u2D30-\u2D7F\u0600-\u06FF]", l))]
+LINES = [TITLE + ("" if AR else ".")] + [l for l in LINES if l.strip() and l.strip().rstrip(".…") != TITLE and not (mode != "complet" and re.search(r"[Ḁ-ỿⴰ-⵿]" if AR else r"[Ḁ-ỿⴰ-⵿؀-ۿ]", l))]
 
 # --- prononciation
 from num2words import num2words
@@ -227,11 +232,11 @@ def spoken(s):
     t = re.sub(r"(\d+)\s*(?:ᵉ|e|ème|eme)\b", lambda m: num2words(int(m.group(1)), lang="fr", to="ordinal"), t)
     t = re.sub(r"(\d+)\s*(?:er|re)\b", lambda m: "premier" if m.group(1) == "1" else num2words(int(m.group(1)), lang="fr", to="ordinal"), t)
     def num(m):
-        x = m.group(0).replace(" ", "").replace(" ", "").replace(" ", "")
+        x = m.group(0).replace(" ", "").replace(" ", "").replace(" ", "")
         if "," in x:
             a, b = x.split(",", 1); return num2words(int(a), lang="fr") + " virgule " + num2words(int(b), lang="fr")
         return num2words(int(x), lang="fr")
-    t = re.sub(r"\d{1,3}(?:[   ]\d{3})+(?:,\d+)?|\d+(?:,\d+)?", num, t)
+    t = re.sub(r"\d{1,3}(?:[   ]\d{3})+(?:,\d+)?|\d+(?:,\d+)?", num, t)
     t = t.replace("«", "").replace("»", "").replace("…", ".").replace("—", ",").replace("–", ",")
     return re.sub(r"\s+", " ", t).strip()
 
@@ -295,7 +300,14 @@ def say(txt):
 log("Voix:", VOICE)
 segs, audio, t, sr = [], [], 0.0, 24000
 if SONG:
-    _deb, t = chanson.preparer(SONG, OUT / "voice.wav", float(CFG.get("chanson_debut") or 0), float(CFG.get("chanson_duree") or 0))
+    _chdeb, _chdur = float(CFG.get("chanson_debut") or 0), float(CFG.get("chanson_duree") or 0)
+    if _chdur > 0 and _chdeb <= 0.01:  # extrait demandé, sans point de départ choisi à la main : on vise le refrain
+        try:
+            _chdeb = chanson.estribillo_debut(SONG, _chdur)
+            log("Extrait centré sur le passage le plus énergique (refrain) :", round(_chdeb, 1), "s")
+        except Exception as e:
+            log("Repérage du refrain impossible, extrait depuis le début :", e)
+    _deb, t = chanson.preparer(SONG, OUT / "voice.wav", _chdeb, _chdur)
     segs = chanson.segments(SONG, CFG.get("paroles"), _deb, t, log)
 for line in ([] if SONG else LINES):
     a, sr, words = say(line)
@@ -328,7 +340,7 @@ if mdir.exists():
         if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".m4v", ".webm"):
             MEDIA.append(f)
 log("Médias utilisateur:", len(MEDIA))
-ONLY_MINE = bool(MEDIA) or CFG.get("seulement_mes_photos", False)
+ONLY_MINE = (bool(MEDIA) or CFG.get("seulement_mes_photos", False)) and not SONG
 if ONLY_MINE:
     CFG["photos_article"] = False; CFG["commons"] = False
     log("Mode : uniquement les photos fournies")
@@ -486,6 +498,36 @@ if len(MEDIA) < need and CFG.get("commons", True):
             p = dl(url, f"commons_{got}.jpg")
             if p: MEDIA.append(p); CREDITS.append(cr); got += 1
     log("Photos Commons:", got)
+# d) chanson : clips vidéo réels (Pexels) choisis selon le thème, mélangés avec les médias personnels aux moments clés
+AUTOCLIP_USED = False
+if SONG:
+    USER_MEDIA = list(MEDIA)  # uniquement ce que Hicham a lui-même déposé (a/b/c ci-dessus sont coupées pour une chanson)
+    AUTO_CLIPS = []
+    try:
+        import pexels
+        AUTO_CLIPS = pexels.clips_para_cancion(OUT, TITLE, CFG.get("paroles") or "", " ".join(PARAS), VOICE_DUR, AR, log)
+    except Exception as e:
+        log("Clips automatiques indisponibles :", e)
+    if not AUTO_CLIPS and not USER_MEDIA:
+        raise SystemExit("Aucun clip trouvé pour cette chanson : ajoutez vos photos/vidéos ou réessayez.")
+    MEDIA, CREDITS = [], []
+    if AUTO_CLIPS and USER_MEDIA:
+        # un média personnel environ une fois sur trois, le reste vient des clips automatiques, dans l'ordre du scénario
+        ui = ai = 0
+        for i in range(len(AUTO_CLIPS) + len(USER_MEDIA)):
+            if i % 3 == 0 and ui < len(USER_MEDIA) * 3:
+                MEDIA.append(USER_MEDIA[ui % len(USER_MEDIA)]); CREDITS.append(""); ui += 1
+            elif ai < len(AUTO_CLIPS):
+                p, cr, _perso = AUTO_CLIPS[ai]; MEDIA.append(p); CREDITS.append(cr); ai += 1
+            elif USER_MEDIA:
+                MEDIA.append(USER_MEDIA[ui % len(USER_MEDIA)]); CREDITS.append(""); ui += 1
+        AUTOCLIP_USED = True
+    elif AUTO_CLIPS:
+        for p, cr, _perso in AUTO_CLIPS: MEDIA.append(p); CREDITS.append(cr)
+        AUTOCLIP_USED = True
+    else:
+        MEDIA, CREDITS = USER_MEDIA, []
+    log("Chanson : médias personnels =", len(USER_MEDIA), "| clips automatiques =", len(AUTO_CLIPS))
 if not MEDIA:
     raise SystemExit("Aucune image trouvée: ajoutez des photos.")
 
@@ -551,14 +593,14 @@ def arfont(size, naskh=False):
             return ImageFont.truetype(p_, size, layout_engine=ImageFont.Layout.RAQM if RAQM else ImageFont.Layout.BASIC)
     raise SystemExit("Police arabe introuvable")
 def shape(txt):
-    if RAQM or not re.search(r"[\u0600-\u06FF]", txt): return txt
+    if RAQM or not re.search(r"[؀-ۿ]", txt): return txt
     import arabic_reshaper
     from bidi.algorithm import get_display
     return get_display(arabic_reshaper.reshape(txt))
 def tlen(d_, txt, f):
-    return d_.textlength(shape(txt), font=f, direction="rtl") if (RAQM and re.search(r"[\u0600-\u06FF]", txt)) else d_.textlength(shape(txt), font=f)
+    return d_.textlength(shape(txt), font=f, direction="rtl") if (RAQM and re.search(r"[؀-ۿ]", txt)) else d_.textlength(shape(txt), font=f)
 def T(d_, xy, txt, f, fill):
-    if RAQM and re.search(r"[\u0600-\u06FF]", txt): d_.text(xy, txt, font=f, fill=fill, direction="rtl", language="ar")
+    if RAQM and re.search(r"[؀-ۿ]", txt): d_.text(xy, txt, font=f, fill=fill, direction="rtl", language="ar")
     else: d_.text(xy, shape(txt), font=f, fill=fill)
 if AR:
     F_BRAND, F_KICK, F_TITLE, F_SUB = arfont(52), arfont(32), arfont(56, True), arfont(62)
@@ -584,7 +626,7 @@ for sg in segs:
         else: chunks.append(cur)
 SUB_MAXW = 900
 _F_SUB2 = {}
-def est_ar(w): return re.search(r"[\u0600-\u06FF]", w) is not None
+def est_ar(w): return re.search(r"[؀-ۿ]", w) is not None
 def fsub(w):
     if not SONG or est_ar(w) == AR: return F_SUB
     if AR not in _F_SUB2: _F_SUB2[AR] = font("Inter-Bold.otf", 60) if AR else arfont(60)
@@ -702,12 +744,27 @@ if SONG:  # une chanson dure plusieurs minutes : les photos reviennent en boucle
     slots = max(len(order), round((VOICE_DUR + 1) / float(CFG.get("sec_par_image", 8))))
     seq = [order[i % len(order)] for i in range(slots)]
 per = (INTRO + VOICE_DUR + 1.0) / len(seq)
+# Cadence des plans : fixe pour un article ; calée sur l'énergie de la chanson (plans courts au refrain, longs au couplet).
+if SONG:
+    try:
+        DURS = chanson.repartir_rythme(len(seq), INTRO + VOICE_DUR + 1.0, SONG)
+        log("Rythme des plans (chanson) : min", round(min(DURS), 1), "s, max", round(max(DURS), 1), "s")
+    except Exception as e:
+        log("Analyse du rythme indisponible, plans à durée fixe :", e); DURS = [per] * len(seq)
+else:
+    DURS = [per] * len(seq)
+BOUNDS = [0.0]
+for _d in DURS: BOUNDS.append(BOUNDS[-1] + _d)
+import bisect
+def slot_at(t):
+    i = min(bisect.bisect_right(BOUNDS, t) - 1, len(seq) - 1)
+    return i, t - BOUNDS[max(i, 0)], DURS[max(i, 0)]
 sources = {}
 def src(i):
     if i not in sources:
         p = Path(seq[i])
         try:
-            sources[i] = Clip(p, per + 1) if p.suffix.lower() in VIDEXT else Still(p)
+            sources[i] = Clip(p, DURS[i] + 1) if p.suffix.lower() in VIDEXT else Still(p)
         except Exception as e:
             log("média illisible", p, e); sources[i] = Still(next(x for x in seq if Path(x).suffix.lower() not in VIDEXT))
         for k in list(sources):
@@ -763,7 +820,7 @@ try:
         try:
             _r = requests.get("https://souss-actualites.com/wp-json/wp/v2/posts", params={"per_page": 25, "_fields": "title"}, headers=UA, timeout=20)
             _tt = [html.unescape(re.sub(r"<[^>]+>", "", p_["title"]["rendered"])).strip() for p_ in _r.json()]
-            HEADLINES = [x_ for x_ in _tt if bool(re.search(r"[\u0600-\u06FF]", x_)) == AR][:8]
+            HEADLINES = [x_ for x_ in _tt if bool(re.search(r"[؀-ۿ]", x_)) == AR][:8]
         except Exception as e:
             log("Titres défilants indisponibles:", e); HEADLINES = []
     HAB = Habillage(dict(W=W, H=H, FPS=FPS, AR=AR, ACCENT=ACCENT, INTRO=INTRO, DUR=DUR, TITLE=TITLE, TEXT=" ".join(PARAS),
@@ -799,25 +856,30 @@ url = BRAND_SITE if NEUTRAL else "souss-actualites.com"
 if not (HAB and HAB.ticker_on()): d.text(((W - d.textlength(url, font=F_URL)) / 2, 1790), url, font=F_URL, fill=(235, 235, 235))
 
 CREDITS = [c for c in CREDITS if c]
-credit_txt = "Photos : " + ("Wikimedia Commons — " + ", ".join(dict.fromkeys(CREDITS)) if CREDITS else "Souss Actualités")
-if CREDITS and len(MEDIA) > len(CREDITS): credit_txt += " ; Souss Actualités"
-_mc = OUT / "music.wav.credit"
-if NEUTRAL: credit_txt = ("Photos : Wikimedia Commons — " + ", ".join(dict.fromkeys(CREDITS))) if CREDITS else (("Photos : " + BRAND_NAME) if BRAND_NAME else "")
-if CFG.get("musique", "elan") != "aucune": credit_txt += (". " + _mc.read_text() if _mc.exists() else ". Musique originale.")
-if NEUTRAL: credit_txt = credit_txt.lstrip(". ")
-if AR and not CREDITS and not NEUTRAL: credit_txt = "الصور: أخبار سوس" + (("، " + _mc.read_text()) if _mc.exists() else ("، موسيقى أصلية" if CFG.get("musique", "elan") != "aucune" else ""))
+if SONG and AUTOCLIP_USED:
+    # Règle de rédaction : des clips libres de droits illustrent la chanson, jamais présentés comme le fait réel.
+    noms = ", ".join(dict.fromkeys(c.split("— ", 1)[-1] for c in CREDITS)) if CREDITS else ""
+    credit_txt = ("فيديوهات توضيحية : Pexels" if AR else "Images d'illustration : Pexels") + (" — " + noms if noms else "")
+else:
+    credit_txt = "Photos : " + ("Wikimedia Commons — " + ", ".join(dict.fromkeys(CREDITS)) if CREDITS else "Souss Actualités")
+    if CREDITS and len(MEDIA) > len(CREDITS): credit_txt += " ; Souss Actualités"
+    _mc = OUT / "music.wav.credit"
+    if NEUTRAL: credit_txt = ("Photos : Wikimedia Commons — " + ", ".join(dict.fromkeys(CREDITS))) if CREDITS else (("Photos : " + BRAND_NAME) if BRAND_NAME else "")
+    if CFG.get("musique", "elan") != "aucune": credit_txt += (". " + _mc.read_text() if _mc.exists() else ". Musique originale.")
+    if NEUTRAL: credit_txt = credit_txt.lstrip(". ")
+    if AR and not CREDITS and not NEUTRAL: credit_txt = "الصور: أخبار سوس" + (("، " + _mc.read_text()) if _mc.exists() else ("، موسيقى أصلية" if CFG.get("musique", "elan") != "aucune" else ""))
 # ---- Chiffres clés animés
 STOPU = {"de", "du", "des", "d'", "et", "à", "au", "aux", "en", "le", "la", "les", "un", "une", "sur", "pour", "par", "est", "sont", "a",
          "qui", "que", "où", "dans", "avec", "il", "elle", "ce", "cette", "ne", "n'est", "se", "sa", "son", "ses", "plus",
          "و", "في", "من", "على", "إلى", "عن", "أن", "التي", "الذي", "هذا", "هذه", "مع"}
 FIGS, _last = [], -99
-_allw = [w_ for sg in segs[1:] for w_ in sg["words"]]
+_allw = [] if SONG else [w_ for sg in segs[1:] for w_ in sg["words"]]  # tarjettes de chiffres : pensées pour un article
 _i = 0
 while _i < len(_allw):
     w0 = _allw[_i]
     if re.search(r"\d", w0[2]):
         j = _i; num = []
-        while j < len(_allw) and re.fullmatch(r"[\d.,\u00a0\u202f %ᵉe]+|\d+(er|e|ème)?", _allw[j][2].strip(".,;:")):
+        while j < len(_allw) and re.fullmatch(r"[\d.,   %ᵉe]+|\d+(er|e|ème)?", _allw[j][2].strip(".,;:")):
             num.append(_allw[j][2].strip(",;:")); j += 1
         unit = []
         while j < len(_allw) and len(unit) < 2 and not re.search(r"\d", _allw[j][2]):
@@ -835,7 +897,7 @@ while _i < len(_allw):
 log("Chiffres clés:", [(round(a_, 1), b_, c_) for a_, b_, c_ in FIGS])
 F_FIG = font("Inter-Black.otf", 170)
 def fig_card(val, unit):
-    fu = arfont(54) if (AR and re.search(r"[\u0600-\u06FF]", unit)) else font("Inter-Bold.otf", 54)
+    fu = arfont(54) if (AR and re.search(r"[؀-ۿ]", unit)) else font("Inter-Bold.otf", 54)
     tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
     vw = tmp.textlength(val, font=F_FIG); uw = tlen(tmp, unit, fu) if unit else 0
     cw_ = int(max(vw, uw) + 120); ch_ = 300 if unit else 230
@@ -865,7 +927,7 @@ _card_w, _card_h = 820, 600
 _cy = 640
 if NEUTRAL:
     if BRAND_NAME:
-        _bf = arfont(110) if re.search(r"[\u0600-\u06FF]", BRAND_NAME) else font("Inter-Black.otf", 96)
+        _bf = arfont(110) if re.search(r"[؀-ۿ]", BRAND_NAME) else font("Inter-Black.otf", 96)
         while tlen(_ib, BRAND_NAME, _bf) > _card_w - 80 and _bf.size > 40: _bf = font("Inter-Black.otf", _bf.size - 8)
         _ib.rounded_rectangle(((W - _card_w) / 2, _cy + 180, (W + _card_w) / 2, _cy + _card_h - 180), radius=36, fill=(255, 255, 255, 255))
         T(_ib, ((W - tlen(_ib, BRAND_NAME, _bf)) / 2, _cy + _card_h / 2 - 60), BRAND_NAME, _bf, (20, 20, 20, 255))
@@ -907,8 +969,8 @@ def outro(fr, a):
             ((("عن مقال لـ " if mode != "complet" else "بقلم ") if AR else ("D’après un texte de " if mode != "complet" else "Un texte de ")) + BYLINE, F_KICK, 1095 if AR else 1080, (220, 220, 220)),
             ("تابعونا  @soussactualites" if AR else "Abonnez-vous  @soussactualites", arfont(40) if AR else font("Inter-Bold.otf", 40), 1230, (255, 255, 255))]
     if NEUTRAL:
-        _bfo = arfont(84) if re.search(r"[\u0600-\u06FF]", BRAND_NAME) else font("Inter-Black.otf", 78)
-        rows = [(BRAND_NAME.upper() if not re.search(r"[\u0600-\u06FF]", BRAND_NAME) else BRAND_NAME, _bfo, 870, (255, 255, 255)),
+        _bfo = arfont(84) if re.search(r"[؀-ۿ]", BRAND_NAME) else font("Inter-Black.otf", 78)
+        rows = [(BRAND_NAME.upper() if not re.search(r"[؀-ۿ]", BRAND_NAME) else BRAND_NAME, _bfo, 870, (255, 255, 255)),
                 (BRAND_SITE, font("Inter-SemiBold.otf", 44), 990, ACCENT)]
         rows = [r_ for r_ in rows if r_[0]]
     else:
@@ -933,6 +995,12 @@ if has_music:
 else:
     af += "[a]"
 XF = 0.7 if (HAB and HAB.do_trans) else 0.9
+def gradear(img):
+    """Étalonnage léger et uniforme (chanson seulement) : les clips Pexels et les médias personnels, d'origines très
+    différentes, gardent ainsi le même aspect d'un plan à l'autre."""
+    im = ImageEnhance.Contrast(img).enhance(1.06)
+    im = ImageEnhance.Color(im).enhance(1.10)
+    return ImageEnhance.Brightness(im).enhance(1.02)
 has_sfx = False
 if HAB and not SONG:
     try:
@@ -952,10 +1020,11 @@ ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 ci, cache = 0, {}
 for f in range(NF):
     t = f / FPS; tv = t - INTRO
-    idx = min(int(t // per), len(seq) - 1); local = t - idx * per
-    fr = src(idx).frame(min(max(local / per, 0), 1), idx)
-    if idx + 1 < len(seq) and local > per - XF and Path(seq[idx + 1]).suffix.lower() not in VIDEXT:
-        q_ = (local - (per - XF)) / XF; nxt_ = src(idx + 1).frame(0, idx + 1)
+    idx, local, per_i = slot_at(t)
+    fr = src(idx).frame(min(max(local / per_i, 0), 1), idx)
+    if SONG: fr = gradear(fr)
+    if idx + 1 < len(seq) and local > per_i - XF and Path(seq[idx + 1]).suffix.lower() not in VIDEXT:
+        q_ = (local - (per_i - XF)) / XF; nxt_ = src(idx + 1).frame(0, idx + 1)
         fr = HAB.transition(fr.convert("RGB"), nxt_.convert("RGB"), q_, idx) if HAB else Image.blend(fr, nxt_, q_)
     fr = fr.convert("RGBA")
     if HAB: fr = HAB.look(fr, f)
@@ -1002,7 +1071,7 @@ if CFG.get("horizontal", True) is not False:
             ImageDraw.Draw(card).rounded_rectangle((0, 0, card.width - 1, card.height - 1), radius=20, fill=(255, 255, 255, 255))
             card.alpha_composite(lg, (22, 18)); pan.alpha_composite(card, (px0 if not AR else px1 - card.width, y)); y += card.height + 50
         elif NEUTRAL and BRAND_NAME:
-            fb_ = arfont(80) if re.search(r"[\u0600-\u06FF]", BRAND_NAME) else font("Inter-Black.otf", 72)
+            fb_ = arfont(80) if re.search(r"[؀-ۿ]", BRAND_NAME) else font("Inter-Black.otf", 72)
             T(dp, (px0 if not AR else px1 - tlen(dp, BRAND_NAME, fb_), y), BRAND_NAME, fb_, (255, 255, 255, 255)); y += 130
         kt_ = (CFG.get("rubrique") or "") if AR else (CFG.get("rubrique") or "").upper()
         if kt_:
