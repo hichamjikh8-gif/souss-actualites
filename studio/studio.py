@@ -359,7 +359,7 @@ TEXT_ALL = (TITLE + " " + " ".join(PARAS)).lower()
 THEMES = []
 if re.search(r"football|lions de l.atlas|stade|fifa|caf\b|coupe du monde|can 20|botola|hassania|sélection nationale", TEXT_ALL): THEMES.append("football")
 if re.search(r"agadir|inezgane|aït melloul|taghazout|oufella", TITLE.lower() + " " + " ".join(PARAS[:3]).lower()): THEMES.append("agadir")
-for th in ([] if ONLY_MINE else THEMES + CFG.get("banques", [])):
+for th in ([] if (ONLY_MINE or SONG) else THEMES + CFG.get("banques", [])):
     bd = HERE / "banque" / th
     if not bd.exists(): continue
     cr = json.load(open(bd / "credits.json"))
@@ -879,7 +879,7 @@ while _i < len(_allw):
     w0 = _allw[_i]
     if re.search(r"\d", w0[2]):
         j = _i; num = []
-        while j < len(_allw) and re.fullmatch(r"[\d.,   %ᵉe]+|\d+(er|e|ème)?", _allw[j][2].strip(".,;:")):
+        while j < len(_allw) and re.fullmatch(r"[\d.,   %ᵉe]+|\d+(er|e|ème)?", _allw[j][2].strip(".,;:")):
             num.append(_allw[j][2].strip(",;:")); j += 1
         unit = []
         while j < len(_allw) and len(unit) < 2 and not re.search(r"\d", _allw[j][2]):
@@ -1030,8 +1030,8 @@ for f in range(NF):
     if HAB: fr = HAB.look(fr, f)
     if t < INTRO:
         fr = intro(fr, t)
-        if t > INTRO - 0.45: fr = Image.alpha_composite(fr, fade(static, ease((t - (INTRO - 0.45)) / 0.45)))
-    else:
+        if t > INTRO - 0.45 and not SONG: fr = Image.alpha_composite(fr, fade(static, ease((t - (INTRO - 0.45)) / 0.45)))
+    elif not SONG:  # chanson : pas de bandeau de marque/rubrique permanent, seulement l'accroche géante du début
         fr = Image.alpha_composite(fr, static)
     if HAB: fr = HAB.overlay(fr, t, tv)
     while ci < len(chunks) - 1 and tv > chunks[ci + 1][0][0] - 0.02: ci += 1
