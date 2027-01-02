@@ -21,6 +21,112 @@ MAROC_FR = ["Agadir beach sunrise morocco", "Atlas mountains berber village", "m
             "moroccan mint tea pouring", "morocco flag crowd celebration", "sahara desert dunes morocco",
             "Essaouira fishing boats port"]
 
+# ------------------------------------------------------------------ guion gratuit (sans IA payante)
+# Lieux précis (marocains ou non) cités dans le titre/paroles -> requête Pexels en anglais. Vérifié en premier,
+# avant le dictionnaire de thèmes, pour que « Agadir » batte « mer » si les deux sont présents.
+LIEUX = {
+    "agadir": "Agadir beach sunrise morocco", "أكادير": "Agadir beach sunrise morocco",
+    "souss": "Souss valley morocco landscape", "سوس": "Souss valley morocco landscape",
+    "taghazout": "Taghazout surf morocco beach", "تغازوت": "Taghazout surf morocco beach",
+    "essaouira": "Essaouira fishing boats port", "الصويرة": "Essaouira fishing boats port",
+    "marrakech": "Marrakech street palm trees", "مراكش": "Marrakech street palm trees",
+    "casablanca": "Casablanca city morocco skyline", "الدار البيضاء": "Casablanca city morocco skyline",
+    "rabat": "Rabat morocco kasbah ocean", "الرباط": "Rabat morocco kasbah ocean",
+    "fès": "Fez medina morocco alleys", "fes": "Fez medina morocco alleys", "فاس": "Fez medina morocco alleys",
+    "tanger": "Tangier morocco coastline", "طنجة": "Tangier morocco coastline",
+    "atlas": "Atlas mountains berber village", "الأطلس": "Atlas mountains berber village",
+    "sahara": "sahara desert dunes morocco", "الصحراء": "sahara desert dunes morocco",
+    "tiznit": "Tiznit morocco old walls", "تيزنيت": "Tiznit morocco old walls",
+    "taroudant": "Taroudant morocco city walls", "تارودانت": "Taroudant morocco city walls",
+    "inezgane": "morocco souk market busy", "إنزكان": "morocco souk market busy",
+    "ouarzazate": "Ouarzazate morocco kasbah desert", "ورزازات": "Ouarzazate morocco kasbah desert",
+    "dakhla": "Dakhla lagoon morocco beach", "الداخلة": "Dakhla lagoon morocco beach",
+    "paris": "Paris city eiffel tower", "مدريد": "Madrid city spain street", "madrid": "Madrid city spain street",
+    "barcelone": "Barcelona city spain street", "barcelona": "Barcelona city spain street",
+}
+
+# Mots-clés de paroles (français / arabe / espagnol) -> requête Pexels en anglais. Recherche par simple inclusion
+# (pas de limite de mot) : marche pour les trois langues, y compris les dérivés (aimer/aimée, حب/أحب...).
+KEYWORDS = [
+    (("amour", "aimer", "aimée", "aime", "حب", "أحب", "حبيب", "amor", "querer", "te quiero"), "romantic golden sunset silhouette couple"),
+    (("coeur", "cœur", "قلب", "corazon", "corazón"), "heart hands golden light closeup"),
+    (("mer", "océan", "ocean", "بحر", "mar", "vague", "vagues", "موج", "ola", "olas"), "ocean waves aerial view"),
+    (("plage", "شاطئ", "playa"), "beach sunset waves slow motion"),
+    (("montagne", "montagnes", "جبل", "جبال", "montaña", "montañas"), "mountain landscape drone aerial"),
+    (("désert", "désir", "صحراء", "desierto"), "desert dunes golden sand drone"),
+    (("ville", "مدينة", "ciudad"), "city skyline night lights timelapse"),
+    (("nuit", "ليل", "noche"), "starry night sky timelapse"),
+    (("soleil", "شمس", "sol "), "golden sunset sky clouds timelapse"),
+    (("ciel", "nuage", "nuages", "سماء", "غيوم", "cielo", "nube", "nubes"), "clouds timelapse sky blue"),
+    (("danse", "danser", "رقص", "baile", "bailar"), "people dancing celebration joyful"),
+    (("route", "chemin", "طريق", "camino"), "road trip driving sunset view"),
+    (("famille", "عائلة", "familia"), "family walking together beach sunset"),
+    (("liberté", "حرية", "libertad", "libre"), "bird flying freedom sky"),
+    (("larme", "larmes", "pleurer", "دمعة", "دموع", "lagrima", "lágrima"), "rain window emotional slow"),
+    (("sourire", "rire", "ابتسامة", "ضحك", "sonrisa", "reir", "reír"), "happy people laughing outdoor"),
+    (("rêve", "rêver", "حلم", "sueño", "soñar"), "dreamy clouds sky timelapse soft"),
+    (("voyage", "partir", "سفر", "viaje", "viajar"), "airplane window travel view clouds"),
+    (("feu", "نار", "fuego"), "campfire flames night closeup"),
+    (("pluie", "مطر", "lluvia"), "rain falling window drops"),
+    (("vent", "ريح", "viento"), "wind blowing trees field"),
+    (("rivière", "fleuve", "eau", "نهر", "ماء", "rio", "río", "agua"), "river water flowing nature"),
+    (("jardin", "fleur", "fleurs", "حديقة", "زهرة", "flor", "flores"), "flowers garden blooming close up"),
+    (("enfant", "enfants", "طفل", "أطفال", "niño", "niños"), "children playing outdoor joyful"),
+    (("mère", "maman", "أم", "والدة", "madre", "mama"), "mother hugging child warm light"),
+    (("père", "papa", "أب", "والد", "padre"), "father and child walking outdoor"),
+    (("souk", "marché", "سوق", "mercado"), "moroccan souk market busy colorful"),
+    (("thé", "الشاي", "النعناع", "te "), "moroccan mint tea pouring"),
+    (("village", "قرية", "pueblo"), "berber village morocco mountains"),
+    (("étoile", "étoiles", "نجمة", "نجوم", "estrella", "estrellas"), "starry night sky milky way"),
+    (("musique", "chanson", "موسيقى", "أغنية", "musica", "música", "cancion", "canción"), "concert crowd lights music"),
+    (("drapeau", "علم", "bandera"), "flag waving crowd celebration"),
+    (("retour", "revenir", "عودة", "vuelta", "volver"), "homecoming walking path sunset"),
+    (("attendre", "attente", "انتظار", "espera", "esperar"), "person waiting window looking out"),
+    (("espoir", "أمل", "esperanza"), "sunrise horizon hope golden light"),
+    (("travail", "travailler", "عمل", "trabajo", "trabajar"), "working hands sunset silhouette"),
+    (("argent", "مال", "dinero"), "city business district skyline"),
+    (("paix", "سلام", "paz"), "peaceful nature calm landscape"),
+]
+
+def _norm_txt(s):
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+def _guion_gratuit(titre, paroles, article, n, log):
+    """Sans IA (gratuit) : mots-clés du titre/paroles/article (FR/AR/ES) -> requêtes Pexels en anglais,
+    dans l'ordre d'apparition. Les scènes générales ne servent qu'en dernier recours, si rien n'a été trouvé."""
+    texte = " ".join([titre or "", paroles or "", article or ""])
+    texte_norm = _norm_txt(texte)  # accents retirés (français/espagnol) ; l'arabe n'a pas d'accents, inchangé
+    trouves = []
+    # 1) lieux précis, dans l'ordre d'apparition dans le texte
+    positions = []
+    for mot, req in LIEUX.items():
+        i = texte_norm.find(_norm_txt(mot))
+        if i < 0: i = texte.find(mot)  # repli : recherche directe (utile pour l'arabe, non touché par la normalisation)
+        if i >= 0: positions.append((i, req))
+    # 2) thèmes de paroles, dans l'ordre d'apparition
+    for mots, req in KEYWORDS:
+        for mot in mots:
+            i = texte_norm.find(_norm_txt(mot))  # l'espace de tête/fin (ex: "te ") est volontaire, ne pas le retirer
+            if i < 0: i = texte.find(mot)
+            if i >= 0: positions.append((i, req)); break
+    positions.sort(key=lambda x: x[0])
+    vus = set()
+    for _, req in positions:
+        if req not in vus: trouves.append(req); vus.add(req)
+    log("Thème gratuit (sans IA) détecté :", len(trouves), "requêtes —", trouves[:6])
+    if not trouves:
+        trouves = MAROC_FR if _maroc(texte) else NEUTRES_FR
+    # on répète les requêtes trouvées (avec une légère variation d'angle) pour couvrir toute la chanson,
+    # plutôt que de retomber sur des scènes neutres dès qu'on a fait le tour des thèmes identifiés
+    variantes = ["", " close up", " wide shot", " slow motion", " aerial view"]
+    scenes = []
+    for i in range(n):
+        base = trouves[i % len(trouves)]
+        v = variantes[(i // len(trouves)) % len(variantes)] if len(trouves) < n else ""
+        scenes.append({"requete": (base + v).strip(), "perso": False})
+    return scenes
+
 def _slug(s):
     s = unicodedata.normalize("NFKD", s.lower()).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]+", "_", s).strip("_")[:40] or "clip"
@@ -71,8 +177,7 @@ def guion(titre, paroles, article, duree, ar, log):
         except Exception as e:
             log("Guion IA illisible, repli neutre :", e)
     if not scenes:
-        base_list = MAROC_FR if _maroc(titre + " " + base) else NEUTRES_FR
-        scenes = [{"requete": base_list[i % len(base_list)], "perso": False} for i in range(n)]
+        scenes = _guion_gratuit(titre, paroles, article, n, log)
     log("Guion de scènes (chanson) :", len(scenes), "scènes —", [s["requete"] for s in scenes[:4]])
     return scenes[:n] if len(scenes) > n else scenes
 
