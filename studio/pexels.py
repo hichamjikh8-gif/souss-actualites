@@ -45,18 +45,18 @@ LIEUX = {
     "barcelone": "Barcelona city spain street", "barcelona": "Barcelona city spain street",
 }
 
-# Mots-clés de paroles (français / arabe / espagnol) -> requête Pexels en anglais. Recherche par simple inclusion
-# (pas de limite de mot) : marche pour les trois langues, y compris les dérivés (aimer/aimée, حب/أحب...).
+# Mots-clés de paroles (français / arabe / espagnol) -> requête Pexels en anglais. Comparaison mot entier
+# (jamais un morceau d'un autre mot) : marche pour les trois langues, y compris les dérivés (aimer/aimée, حب/أحب...).
 KEYWORDS = [
-    (("amour", "aimer", "aimée", "aime", "حب", "أحب", "حبيب", "amor", "querer", "te quiero"), "romantic golden sunset silhouette couple"),
+    (("amour", "aimer", "aimée", "aime", "حب", "أحب", "حبيب", "amor", "querer"), "romantic golden sunset silhouette couple"),
     (("coeur", "cœur", "قلب", "corazon", "corazón"), "heart hands golden light closeup"),
     (("mer", "océan", "ocean", "بحر", "mar", "vague", "vagues", "موج", "ola", "olas"), "ocean waves aerial view"),
     (("plage", "شاطئ", "playa"), "beach sunset waves slow motion"),
     (("montagne", "montagnes", "جبل", "جبال", "montaña", "montañas"), "mountain landscape drone aerial"),
-    (("désert", "désir", "صحراء", "desierto"), "desert dunes golden sand drone"),
+    (("désert", "صحراء", "desierto"), "desert dunes golden sand drone"),
     (("ville", "مدينة", "ciudad"), "city skyline night lights timelapse"),
     (("nuit", "ليل", "noche"), "starry night sky timelapse"),
-    (("soleil", "شمس", "sol "), "golden sunset sky clouds timelapse"),
+    (("soleil", "شمس", "sol"), "golden sunset sky clouds timelapse"),
     (("ciel", "nuage", "nuages", "سماء", "غيوم", "cielo", "nube", "nubes"), "clouds timelapse sky blue"),
     (("danse", "danser", "رقص", "baile", "bailar"), "people dancing celebration joyful"),
     (("route", "chemin", "طريق", "camino"), "road trip driving sunset view"),
@@ -75,7 +75,7 @@ KEYWORDS = [
     (("mère", "maman", "أم", "والدة", "madre", "mama"), "mother hugging child warm light"),
     (("père", "papa", "أب", "والد", "padre"), "father and child walking outdoor"),
     (("souk", "marché", "سوق", "mercado"), "moroccan souk market busy colorful"),
-    (("thé", "الشاي", "النعناع", "te "), "moroccan mint tea pouring"),
+    (("thé", "الشاي", "النعناع"), "moroccan mint tea pouring"),  # pas "té"/"te" espagnol : trop proche du pronom "te" (te quiero)
     (("village", "قرية", "pueblo"), "berber village morocco mountains"),
     (("étoile", "étoiles", "نجمة", "نجوم", "estrella", "estrellas"), "starry night sky milky way"),
     (("musique", "chanson", "موسيقى", "أغنية", "musica", "música", "cancion", "canción"), "concert crowd lights music"),
@@ -92,24 +92,54 @@ def _norm_txt(s):
     s = unicodedata.normalize("NFKD", (s or "").lower())
     return "".join(c for c in s if not unicodedata.combining(c))
 
+AR_RE = re.compile(r"[؀-ۿ]")
+# Préfixes arabes courants collés au mot (article « ال », et/avec/par/pour-que « و ب ل ف ») : on les essaie en
+# plus du mot tel quel (jamais à sa place), sinon une racine qui commence par une de ces lettres (ex: "بحر", mer)
+# serait amputée à tort.
+AR_PREFIXES = ("بال", "كال", "وال", "فال", "لل", "ال", "و", "ب", "ل", "ف")
+
+def _ar_candidats(w):
+    """Le mot tel quel, + ses formes après avoir retiré un préfixe (1 ou 2, empilés) : le dictionnaire n'a que
+    des racines, donc on ne tranche jamais laquelle est « la bonne » — on vérifie juste si l'une d'elles y est."""
+    cands = {w}
+    s = w
+    for _ in range(2):
+        trouve = False
+        for p in AR_PREFIXES:
+            if s.startswith(p) and len(s) - len(p) >= 2:
+                s = s[len(p):]; cands.add(s); trouve = True; break
+        if not trouve: break
+    return cands
+
+def _candidats(mot):
+    """Formes candidates d'un mot du texte, à comparer aux clés (déjà en forme de base) du dictionnaire."""
+    return _ar_candidats(mot) if AR_RE.search(mot) else {_norm_txt(mot)}
+
+def _tokeniser(texte):
+    """-> [(candidats, position)] : un mot entier par élément (jamais un morceau de mot)."""
+    out = []
+    for m in re.finditer(r"\w+", texte, re.UNICODE):
+        out.append((_candidats(m.group(0)), m.start()))
+    return out
+
 def _guion_gratuit(titre, paroles, article, n, log):
-    """Sans IA (gratuit) : mots-clés du titre/paroles/article (FR/AR/ES) -> requêtes Pexels en anglais,
+    """Sans IA (gratuit) : mots-clés entiers du titre/paroles/article (FR/AR/ES) -> requêtes Pexels en anglais,
     dans l'ordre d'apparition. Les scènes générales ne servent qu'en dernier recours, si rien n'a été trouvé."""
     texte = " ".join([titre or "", paroles or "", article or ""])
-    texte_norm = _norm_txt(texte)  # accents retirés (français/espagnol) ; l'arabe n'a pas d'accents, inchangé
+    tokens = _tokeniser(texte)
     trouves = []
-    # 1) lieux précis, dans l'ordre d'apparition dans le texte
+    # 1) lieux précis, dans l'ordre d'apparition dans le texte (mot entier, jamais un morceau d'un autre mot)
     positions = []
     for mot, req in LIEUX.items():
-        i = texte_norm.find(_norm_txt(mot))
-        if i < 0: i = texte.find(mot)  # repli : recherche directe (utile pour l'arabe, non touché par la normalisation)
-        if i >= 0: positions.append((i, req))
+        cle = mot if AR_RE.search(mot) else _norm_txt(mot)
+        pos = next((p for cands, p in tokens if cle in cands), None)
+        if pos is not None: positions.append((pos, req))
     # 2) thèmes de paroles, dans l'ordre d'apparition
     for mots, req in KEYWORDS:
         for mot in mots:
-            i = texte_norm.find(_norm_txt(mot))  # l'espace de tête/fin (ex: "te ") est volontaire, ne pas le retirer
-            if i < 0: i = texte.find(mot)
-            if i >= 0: positions.append((i, req)); break
+            cle = mot if AR_RE.search(mot) else _norm_txt(mot)
+            pos = next((p for cands, p in tokens if cle in cands), None)
+            if pos is not None: positions.append((pos, req)); break
     positions.sort(key=lambda x: x[0])
     vus = set()
     for _, req in positions:
