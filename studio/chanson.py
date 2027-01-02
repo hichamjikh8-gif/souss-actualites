@@ -102,7 +102,7 @@ def minuter(lgs, entendus, total):
         for i, j in rep.items(): temps[i] = (entendus[j][0], max(entendus[j][1], entendus[j][0] + 0.08))
         cles = sorted(rep)
         for x, y in zip(cles, cles[1:]):
-            if y - x > 1: 
+            if y - x > 1:
                 a, b = temps[x][1], max(temps[y][0], temps[x][1])
                 besoin = sum(len(w) + 1 for w in mots[x + 1:y]) * 0.11
                 if b - a > besoin + 2.0:  # passage instrumental : la fin de la ligne suit x, le reste attend la reprise du chant
@@ -140,3 +140,70 @@ def segments(src, paroles, debut, dur, log):
         ws = [(max(a - debut, 0), min(b - debut, dur), w) for a, b, w in l if b - a > 0.005 and b > debut + 0.05 and a < debut + dur - 0.15]
         if ws: segs.append({"text": " ".join(w[2] for w in ws), "start": ws[0][0], "end": ws[-1][1], "words": ws})
     return segs
+
+# ------------------------------------------------------------------ rythme (cuts à l'image, extrait centré sur le refrain)
+
+def energie(src, hop=0.5):
+    """Enveloppe d'énergie (RMS, 0..1) de la chanson entière, un point toutes les `hop` secondes."""
+    import numpy as np
+    r = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(src), "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
+                       capture_output=True, check=True)
+    a = np.frombuffer(r.stdout, dtype=np.float32)
+    n = int(8000 * hop) or 1
+    nb = max(1, len(a) // n)
+    a = a[: nb * n].reshape(nb, n)
+    rms = np.sqrt(np.mean(a * a, axis=1))
+    if rms.max() > 1e-6: rms = rms / rms.max()
+    # lissage léger (médiane mobile) pour ignorer les pics très courts (consonnes, percussions isolées)
+    if nb >= 5:
+        pad = np.pad(rms, (2, 2), mode="edge")
+        rms = np.array([np.median(pad[i:i + 5]) for i in range(nb)])
+    return rms, hop
+
+def estribillo_debut(src, longueur, hop=0.5):
+    """Renvoie le début (s) de la fenêtre de `longueur` s la plus énergique (approximation du refrain)."""
+    rms, h = energie(src, hop)
+    total = len(rms) * h
+    w = max(1, int(longueur / h))
+    if w >= len(rms): return 0.0
+    # moyenne glissante par fenêtre via somme cumulée
+    import numpy as np
+    cs = np.concatenate(([0.0], np.cumsum(rms)))
+    sums = cs[w:] - cs[:-w]
+    marge = max(1, int(3.0 / h))  # on évite les 3 dernières secondes pour ne pas déborder
+    if len(sums) > 2 * marge:
+        sums = sums[marge:-marge] if marge < len(sums) else sums
+        best = marge + int(np.argmax(sums))
+    else:
+        best = int(np.argmax(sums))
+    debut = best * h
+    return max(0.0, min(debut, max(0.0, total - longueur)))
+
+def repartir_rythme(n, total, src, contraste=0.65, plancher=1.0):
+    """Durées (s) de `n` plans qui couvrent `total` s : plus courtes sur les passages énergiques, plus longues sur les calmes.
+    Les bornes sont relatives à la durée moyenne par plan (pas des secondes fixes) : toujours faisable, quelle que soit
+    la longueur de la chanson ou le nombre de plans."""
+    import numpy as np
+    if n <= 1: return [total]
+    moy = total / n
+    try:
+        rms, hop = energie(src)
+        if len(rms) < 4: raise ValueError("chanson trop courte pour une analyse de rythme")
+        idx = np.linspace(0, len(rms) - 1, n)
+        niveaux = np.interp(idx, np.arange(len(rms)), rms)
+    except Exception:
+        niveaux = np.full(n, 0.5)
+    poids = 1.0 / (0.35 + niveaux)  # calme (niveau bas) -> poids fort -> plan plus long ; énergique -> plan plus court
+    poids = poids / poids.mean()  # poids moyen = 1 : le contraste s'applique autour de la durée moyenne, jamais loin d'elle
+    durs = moy * (1 + contraste * (poids - 1))
+    mini, maxi = max(plancher, moy * 0.3), moy * 2.4
+    durs = np.clip(durs, mini, maxi)
+    # deuxième passe : on redistribue l'écart pour revenir exactement à `total` (toujours possible : moy est strictement entre mini et maxi)
+    for _ in range(8):
+        ecart = total - durs.sum()
+        if abs(ecart) < 0.01: break
+        libres = (durs > mini + 0.01) if ecart < 0 else (durs < maxi - 0.01)
+        if not libres.any(): break
+        durs[libres] += ecart * (durs[libres] / durs[libres].sum())
+        durs = np.clip(durs, mini, maxi)
+    return [float(d) for d in durs]
